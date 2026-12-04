@@ -54,6 +54,9 @@ type logOutputOptions struct {
 	zone                           *time.Location
 	summary                        bool
 	requestedSince, requestedUntil time.Time
+	serviceNames                   []string
+	source                         string
+	shared                         bool
 }
 
 type logOutput struct {
@@ -63,7 +66,8 @@ type logOutput struct {
 	opts                                              logOutputOptions
 	line                                              []byte
 	overflow, cut, redacted, inWindow, previousHeader bool
-	unstamped, scanned                                int
+	incomplete                                        bool
+	unstamped, scanned, matched                       int
 	earliest, latest                                  time.Time
 	current                                           *summaryEvent
 	events                                            []summaryEvent
@@ -98,6 +102,7 @@ func (w *logOutput) finish(complete bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.closed = true
+	w.incomplete = !complete
 	if complete {
 		w.flush("")
 	}
@@ -146,6 +151,7 @@ func (w *logOutput) flush(newline string) {
 		return
 	}
 	if w.opts.filter == nil || w.opts.filter.MatchString(line) {
+		w.matched++
 		_, _ = io.WriteString(w.dst, line+newline)
 	}
 }

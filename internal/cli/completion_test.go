@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/audit"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/config"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/guard"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/session"
@@ -81,6 +82,11 @@ func TestDaemonIPC(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "outcome=not_started") {
 		t.Fatalf("unexpected authenticated result: %v", err)
 	}
+	var info connectionInfo
+	_, err = a.runViaDaemonObserved(planned{host: config.ResolvedHost{Alias: "missing"}}, "echo x", io.Discard, io.Discard, time.Second, &info, true)
+	if err == nil || !strings.Contains(err.Error(), "unknown host") || info.Outcome != "not_started" {
+		t.Fatalf("unexpected redacted endpoint result: %+v %v", info, err)
+	}
 }
 
 func TestDaemonReusesConnectionAndRechecksPolicy(t *testing.T) {
@@ -108,6 +114,29 @@ func TestDaemonReusesConnectionAndRechecksPolicy(t *testing.T) {
 			t.Fatalf("result: %+v", r)
 		}
 	}
+	reply := a.daemonExec(context.Background(), pool, daemonRequest{
+		Alias: "a", Command: "echo 'password=sample-value " + strings.Repeat("x", 60) + " TAIL'",
+		Timeout: time.Second, redact: true, MaxLineBytes: 48,
+	})
+	if reply.Code != 0 || reply.Outcome != "completed" || !reply.Truncated || reply.OmittedBytes == 0 ||
+		!strings.Contains(reply.Stdout, "TAIL") || strings.Contains(reply.Stdout, "sample-value") {
+		t.Fatalf("redacted reply: %+v", reply)
+	}
+	var auditedRedacted bool
+	if err := audit.List(dir, audit.Filter{Hosts: []string{"a"}}, func(record audit.Record) error {
+		if strings.Contains(record.ResultSummary, "TAIL") {
+			if strings.Contains(record.ResultSummary, "sample-value") {
+				t.Fatal("daemon audit retained the sample credential")
+			}
+			auditedRedacted = true
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !auditedRedacted {
+		t.Fatal("missing redacted daemon audit")
+	}
 	if srv.Connections() != 1 {
 		t.Fatalf("connections %d", srv.Connections())
 	}
@@ -115,7 +144,7 @@ func TestDaemonReusesConnectionAndRechecksPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := a.daemonExec(context.Background(), pool, daemonRequest{Alias: "a", Command: "echo forbidden"})
-	if r.Outcome != "not_started" || r.Error == "" || srv.Sessions() != 3 {
+	if r.Outcome != "not_started" || r.Error == "" || srv.Sessions() != 4 {
 		t.Fatalf("policy change bypassed: %+v", r)
 	}
 	r = a.daemonExec(context.Background(), pool, daemonRequest{Alias: "a", Command: "systemctl restart app"})

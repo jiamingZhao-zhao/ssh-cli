@@ -96,7 +96,7 @@ func (a *App) keysRemote(pathFlag, timeout string) error {
 		start := time.Now()
 		reader := a.queryCopy(a.OperationContext)
 		reader.MaxLineBytes, reader.MaxOutputBytes = 0, 1<<20
-		outputs, runErr := reader.runCommands(p, []string{listCmd, catCmd}, dur)
+		outputs, runErr := reader.runCommands(p, []string{listCmd, catCmd}, dur, false)
 		v := view{Host: p.host.Alias, Group: p.host.Group, Env: p.host.EnvName, Path: remotePath, Keys: []remote.AuthorizedKey{}, StdoutSuppressed: p.eff.NoDataOut}
 		summary := ""
 		if runErr != nil {

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -55,6 +56,12 @@ Transmission depends on how many arguments follow --.
   PowerShell: use single quotes to send a remote variable without local expansion:
     ssh-cli exec -H main -- 'echo $PATH'
 
+  Agent mode with no command reads the remote script from stdin, so a local
+  PowerShell pipeline does not parse |, $0 or braces before ssh-cli sees them.
+  A JSON object {"script":"..."} uses that field; any other stdin text is the
+  script. --script and --stdin remain available. Do not put the remote script
+  on the agent command line when it contains shell syntax.
+
 SSH does not request a login shell by default. --login explicitly runs Bash
 as a non-interactive login shell, which can load /etc/profile. It is direct-only,
 denied in readonly, and requires host confirmation in standard mode.
@@ -92,8 +99,14 @@ retried or sent again after dispatch.`,
 			if fromStdin {
 				sources++
 			}
+			implicitScript := false
+			if sources == 0 && a.AgentProfile {
+				fromStdin = true
+				implicitScript = true
+				sources = 1
+			}
 			if sources != 1 {
-				return exitcode.New(exitcode.Usage, "provide exactly one of a command, --script, or --stdin")
+				return exitcode.New(exitcode.Usage, "provide exactly one of a command, --script, or --stdin; agent mode with no command reads stdin, including JSON {\"script\":\"...\"}")
 			}
 			if forwardStdin && (script != "" || fromStdin) {
 				return exitcode.New(exitcode.Usage, "--forward-stdin cannot be combined with --script or --stdin")
@@ -119,7 +132,10 @@ retried or sent again after dispatch.`,
 				if err != nil {
 					return err
 				}
-				scriptBody = string(b)
+				scriptBody, err = agentScriptBody(string(b), a.AgentProfile, implicitScript)
+				if err != nil {
+					return err
+				}
 				command = scriptBody
 				remote = shellForScript(scriptBody)
 			default:
@@ -201,6 +217,7 @@ type execResult struct {
 	Connection       connectionInfo `json:"connection"`
 	Guidance         *guidance      `json:"guidance,omitempty"`
 	Truncated        bool           `json:"truncated,omitempty"`
+	OmittedBytes     int            `json:"omittedBytes,omitempty"`
 	Host             string         `json:"host"`
 	Group            string         `json:"group"`
 	Env              string         `json:"env"`
@@ -208,8 +225,8 @@ type execResult struct {
 	Status           string         `json:"status"`
 	Outcome          string         `json:"outcome"`
 	RetrySafe        bool           `json:"retrySafe"`
-	Stdout           string         `json:"stdout,omitempty"`
-	Stderr           string         `json:"stderr,omitempty"`
+	Stdout           string         `json:"stdout"`
+	Stderr           string         `json:"stderr"`
 	StdoutSuppressed bool           `json:"stdoutSuppressed,omitempty"`
 	Notice           string         `json:"notice,omitempty"`
 	Error            string         `json:"error,omitempty"`
@@ -256,12 +273,12 @@ func (a *App) runAll(meta auditMeta, plan []planned, remote, scriptBody string, 
 		}
 		outLimit := &outputLimiter{dst: stdout, maxLine: a.MaxLineBytes, maxTotal: a.MaxOutputBytes}
 		errLimit := &outputLimiter{dst: stderr, maxLine: a.MaxLineBytes, maxTotal: a.MaxOutputBytes}
-		stdout, stderr = outLimit, errLimit
 		start := time.Now()
-		code, runErr := a.runOneObserved(p, remote, scriptBody, stdout, stderr, stdin, timeout, &res.Connection)
+		code, runErr := a.runExecOutput(p, remote, scriptBody, outLimit, errLimit, stdin, timeout, &res.Connection, suppress)
 		res.Truncated = outLimit.cut || errLimit.cut
+		res.OmittedBytes = outLimit.omittedBytes + errLimit.omittedBytes
 		if res.Truncated && !a.JSON {
-			fmt.Fprintln(a.Err, "warning: output truncated; remote command was drained, not replayed")
+			fmt.Fprintf(a.Err, "warning: output truncated, omitted %d bytes; remote command was drained, not replayed\n", res.OmittedBytes)
 		}
 		hostMeta := meta
 		hostMeta.started = start
@@ -273,8 +290,7 @@ func (a *App) runAll(meta auditMeta, plan []planned, remote, scriptBody string, 
 			res.ExitCode = code
 		}
 		if a.JSON {
-			res.Stdout = outBuf.String()
-			res.Stderr = errBuf.String()
+			res.Stdout, res.Stderr = outBuf.String(), errBuf.String()
 		}
 		st, exitCode := statusOf(res.ExitCode, runErr)
 		res.Status, res.Outcome = st, executionOutcome(runErr)
@@ -402,12 +418,12 @@ func (a *App) execCaptured(meta auditMeta, p planned, remote, scriptBody string,
 	}
 	outLimit := &outputLimiter{dst: stdout, maxLine: a.MaxLineBytes, maxTotal: a.MaxOutputBytes}
 	errLimit := &outputLimiter{dst: stderr, maxLine: a.MaxLineBytes, maxTotal: a.MaxOutputBytes}
-	stdout, stderr = outLimit, errLimit
 	start := time.Now()
-	code, runErr := a.runOneObserved(p, remote, scriptBody, stdout, stderr, nil, timeout, &res.Connection)
+	code, runErr := a.runExecOutput(p, remote, scriptBody, outLimit, errLimit, nil, timeout, &res.Connection, suppress)
 	res.Truncated = outLimit.cut || errLimit.cut
+	res.OmittedBytes = outLimit.omittedBytes + errLimit.omittedBytes
 	if res.Truncated && !a.JSON {
-		fmt.Fprintln(a.Err, "warning: output truncated; remote command was drained, not replayed")
+		fmt.Fprintf(a.Err, "warning: output truncated, omitted %d bytes; remote command was drained, not replayed\n", res.OmittedBytes)
 	}
 	hostMeta := meta
 	hostMeta.started = start
@@ -418,8 +434,7 @@ func (a *App) execCaptured(meta auditMeta, p planned, remote, scriptBody string,
 		res.ExitCode = code
 	}
 	if a.JSON {
-		res.Stdout = outBuf.String()
-		res.Stderr = errBuf.String()
+		res.Stdout, res.Stderr = outBuf.String(), errBuf.String()
 	}
 	printMu.Lock()
 	a.header(p.host)
@@ -468,6 +483,23 @@ func executionOutcome(err error) string {
 	return "completed"
 }
 
+func (a *App) runExecOutput(p planned, remote, scriptBody string, out, errout *outputLimiter, stdin io.Reader, timeout time.Duration, info *connectionInfo, suppress bool) (int, error) {
+	var stdout, stderr io.Writer = out, errout
+	var outRedact, errRedact *execRedactor
+	if a.AgentProfile && !a.UseDaemon && !suppress {
+		outRedact, errRedact = &execRedactor{dst: out}, &execRedactor{dst: errout}
+		stdout, stderr = outRedact, errRedact
+	}
+	code, err := a.runOneObserved(p, remote, scriptBody, stdout, stderr, stdin, timeout, info)
+	if outRedact != nil {
+		out.recordOmission(outRedact.finish())
+		errout.recordOmission(errRedact.finish())
+	}
+	_ = out.Flush()
+	_ = errout.Flush()
+	return code, err
+}
+
 func (a *App) runOne(p planned, remote, scriptBody string, stdout, stderr io.Writer, stdin io.Reader, timeout time.Duration) (int, error) {
 	return a.runOneObserved(p, remote, scriptBody, stdout, stderr, stdin, timeout, &connectionInfo{})
 }
@@ -483,7 +515,7 @@ func (a *App) runOneObserved(p planned, remote, scriptBody string, stdout, stder
 		if scriptBody != "" {
 			return 0, exitcode.New(exitcode.Usage, "--daemon accepts literal exec commands, not --stdin/--script")
 		}
-		return a.runViaDaemonObserved(p, remote, stdout, stderr, timeout, info)
+		return a.runViaDaemonObserved(p, remote, stdout, stderr, timeout, info, a.AgentProfile)
 	}
 	started := time.Now()
 	client, err := a.dial(p.host, timeout)
@@ -527,6 +559,40 @@ func sshWrapRun(err error) error {
 		return exitcode.New(exitcode.Connect, "%s", err.Error())
 	}
 	return exitcode.New(exitcode.Connect, "%s", err.Error())
+}
+
+// agentScriptBody accepts either a raw remote script or, in agent mode, a
+// JSON object whose script field is that script. Implicit agent stdin must
+// not be a JSON object without that field, or a payload would be executed.
+func agentScriptBody(raw string, agent, implicit bool) (string, error) {
+	if !agent {
+		if strings.TrimSpace(raw) == "" {
+			return "", exitcode.New(exitcode.Usage, "empty command")
+		}
+		return raw, nil
+	}
+	trim := strings.TrimSpace(raw)
+	if strings.HasPrefix(trim, "{") {
+		var req struct {
+			Script *string `json:"script"`
+		}
+		if json.Unmarshal([]byte(trim), &req) == nil && req.Script != nil {
+			if strings.TrimSpace(*req.Script) == "" {
+				return "", exitcode.New(exitcode.Usage, "script field must be a non-empty string")
+			}
+			return *req.Script, nil
+		}
+		if implicit && json.Valid([]byte(trim)) {
+			var obj map[string]json.RawMessage
+			if json.Unmarshal([]byte(trim), &obj) == nil {
+				return "", exitcode.New(exitcode.Usage, "agent stdin JSON needs a script field")
+			}
+		}
+	}
+	if strings.TrimSpace(raw) == "" {
+		return "", exitcode.New(exitcode.Usage, "agent mode with no command reads the remote script from stdin; pipe the script or {\"script\":\"...\"} so the local shell does not parse |, $0 or braces")
+	}
+	return raw, nil
 }
 
 func parseTimeout(s string) (time.Duration, error) {

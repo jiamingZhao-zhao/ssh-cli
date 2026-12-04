@@ -327,7 +327,9 @@ ssh-cli logs -H app-a /var/log/app.log.gz --lines 100 --agent-mode
 
 `status` 在 `facts` 提供成功解析的健康数据，同时保留各探针原始输出、`complete`、`notes` 和每台主机的错误。未读取或截断的数据不能当成零或健康状态。最多 16 台主机、并发上限 4；总时限包含排队、连接和检查。`check` 中每条命令使用独立 shell，并逐条经过当前策略和只读规则；一个主机上有拒绝项时默认整批不发送。执行中断时，后续检查标记为 `not_started`。
 
-`logs` 支持文件、`.gz`、systemd 单元或容器。`--grep` 按字面值、`--regex` 按正则匹配；可用 `--since` 和 `--until` 缩小时间窗。文件日志从最近 `--lines` 行中识别开头的 RFC3339 或 `YYYY-MM-DD HH:MM:SS` 时间，后续堆栈行沿用该时间。无时区的时间默认按 UTC，国内业务日志可显式传 `--file-offset +08:00`。没有匹配不代表整份文件没有结果。`--summary` 按根异常聚合这些行，列出次数、首次和末次时间、最近一条 Trace ID，并先写明请求窗口、实际扫到的最早时间、以及输出是否截断；它不按端口或 PID 查找日志文件。文件上的 `--since` 仍然只作用在末尾 `--lines` 行里。
+`logs` 支持文件、`.gz`、systemd 单元或容器。`--grep` 按字面值、`--regex` 按正则匹配；可用 `--since` 和 `--until` 缩小时间窗。文件日志在 `--lines` 这个扫描预算内从末尾读取，再识别开头的 RFC3339 或 `YYYY-MM-DD HH:MM:SS` 时间，后续堆栈行沿用该时间。无时区的时间默认按 UTC，国内业务日志可显式传 `--file-offset +08:00`。`--summary` 把覆盖范围、匹配数和输出截断分成三行，再按根异常列出次数、首次和末次时间、最近一条 Trace ID。匹配数为 0 且 `covers=false` 表示没扫到那段时间，而不是没有异常。`host service set <别名> <服务名> --port <监听端口> --log <绝对路径>` 登记服务。`logs --service mes` 会查已登记的日志，并按端口找到进程、列出进程实际打开的日志；共享文件会标出每个占用它的已登记服务。未登记时加 `--port`。这条命令自带 `--summary`，并且只走直接 SSH。
+
+`exec --agent-mode` 不带命令时从 stdin 读远程脚本，也可以传 `{"script":"..."}`，这样本机 PowerShell 不会先拆掉 `|`、`$0` 和花括号。长行会留下行尾，并写出省略的字节数。Agent 模式的 exec 会遮盖 `password=`、`token=` 和 `Authorization`。命令跑完后 JSON 里始终有 `stdout` 和 `stderr`，空字符串也保留，因此无匹配和没产生输出不是同一种结果。
 
 ```sh
 ssh-cli logs -H app-a /var/log/app.log --lines 2000 --since 10m --until 5m --file-offset +08:00 --regex 'ERROR|timeout' --agent-mode
