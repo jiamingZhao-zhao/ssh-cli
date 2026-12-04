@@ -17,7 +17,7 @@ func (a *App) hostCmd() *cobra.Command {
 		Use:   "host",
 		Short: "Manage hosts",
 	}
-	cmd.AddCommand(a.hostAdd(), a.hostList(), a.hostRemove(), a.hostEdit(), a.hostMetadata())
+	cmd.AddCommand(a.hostAdd(), a.hostList(), a.hostRemove(), a.hostEdit(), a.hostMetadata(), a.hostService())
 	return cmd
 }
 
@@ -153,7 +153,11 @@ func (a *App) hostList() *cobra.Command {
 				if ip != "" && ip != h.Host.Host && ip != h.Host.LANIP && ip != h.Host.PublicIP {
 					continue
 				}
-				text := strings.Join(append([]string{alias, h.Group, h.EnvName, h.Host.Host, h.Host.LANIP, h.Host.PublicIP}, append(append(append([]string{}, h.Host.Tags...), h.Host.Roles...), h.Host.Entrypoints...)...), " ")
+				names := make([]string, 0, len(h.Host.Services))
+				for name := range h.Host.Services {
+					names = append(names, name)
+				}
+				text := strings.Join(append([]string{alias, h.Group, h.EnvName, h.Host.Host, h.Host.LANIP, h.Host.PublicIP}, append(append(append(append([]string{}, h.Host.Tags...), h.Host.Roles...), h.Host.Entrypoints...), names...)...), " ")
 				if search != "" && !strings.Contains(strings.ToLower(text), strings.ToLower(search)) {
 					continue
 				}
@@ -161,22 +165,23 @@ func (a *App) hostList() *cobra.Command {
 			}
 			aliases = filtered
 			type view struct {
-				Alias       string   `json:"alias"`
-				Group       string   `json:"group"`
-				Env         string   `json:"env"`
-				Host        string   `json:"host"`
-				Port        int      `json:"port"`
-				User        string   `json:"user"`
-				Auth        string   `json:"auth"`
-				AgentKey    string   `json:"agentKey,omitempty"`
-				Via         string   `json:"via,omitempty"`
-				Tags        []string `json:"tags,omitempty"`
-				Policy      string   `json:"policy,omitempty"`
-				PasswordRef string   `json:"passwordRef,omitempty"`
-				LANIP       string   `json:"lanIp,omitempty"`
-				PublicIP    string   `json:"publicIp,omitempty"`
-				Roles       []string `json:"roles,omitempty"`
-				Entrypoints []string `json:"entrypoints,omitempty"`
+				Alias       string                     `json:"alias"`
+				Group       string                     `json:"group"`
+				Env         string                     `json:"env"`
+				Host        string                     `json:"host"`
+				Port        int                        `json:"port"`
+				User        string                     `json:"user"`
+				Auth        string                     `json:"auth"`
+				AgentKey    string                     `json:"agentKey,omitempty"`
+				Via         string                     `json:"via,omitempty"`
+				Tags        []string                   `json:"tags,omitempty"`
+				Policy      string                     `json:"policy,omitempty"`
+				PasswordRef string                     `json:"passwordRef,omitempty"`
+				LANIP       string                     `json:"lanIp,omitempty"`
+				PublicIP    string                     `json:"publicIp,omitempty"`
+				Roles       []string                   `json:"roles,omitempty"`
+				Entrypoints []string                   `json:"entrypoints,omitempty"`
+				Services    map[string]*config.Service `json:"services,omitempty"`
 			}
 			views := make([]view, 0, len(aliases))
 			for _, alias := range aliases {
@@ -186,7 +191,7 @@ func (a *App) hostList() *cobra.Command {
 					Host: h.Host.Host, Port: h.Host.PortOrDefault(), User: h.Host.User,
 					AgentKey: h.Host.AgentKey, Auth: authLabel(h.Host), Via: strings.TrimSpace(h.Host.Via),
 					Tags: h.Host.Tags, Policy: h.Host.Policy,
-					PasswordRef: h.Host.PasswordRef, LANIP: h.Host.LANIP, PublicIP: h.Host.PublicIP, Roles: h.Host.Roles, Entrypoints: h.Host.Entrypoints,
+					PasswordRef: h.Host.PasswordRef, LANIP: h.Host.LANIP, PublicIP: h.Host.PublicIP, Roles: h.Host.Roles, Entrypoints: h.Host.Entrypoints, Services: h.Host.Services,
 				})
 			}
 			if a.JSON {

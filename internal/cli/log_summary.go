@@ -13,6 +13,7 @@ const summaryGroupLimit = 20
 const (
 	scanNoteCovered = "scanned lines cover the requested window"
 	scanNoteShort   = "scanned lines start after the requested window"
+	scanNoteEarly   = "scanned lines end before the requested window boundary"
 	scanNoteNoStamp = "no timestamps in the scanned lines"
 	scanNoteOpen    = "no time window requested; scanned the selected recent lines"
 )
@@ -21,7 +22,9 @@ var (
 	causedByLine  = regexp.MustCompile(`(?i)^caused by:\s*(.+)$`)
 	exceptionLine = regexp.MustCompile(`^(?:[A-Za-z_][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable)\b.*`)
 	logLevelError = regexp.MustCompile(`(?i)\b(?:ERROR|FATAL|SEVERE)\b`)
-	traceIDValue  = regexp.MustCompile(`(?i)(?:\[TID:|\b(?:trace[_-]?id|x-b3-traceid)\b\s*[=:]\s*)([0-9A-Za-z][0-9A-Za-z._:-]{4,})`)
+	// Label, optional quotes, and a space after the separator. [TID: abc] and
+	// traceId="abc" were missed when the value had to touch the colon.
+	traceIDValue = regexp.MustCompile(`(?i)(?:\[TID:\s*|(?:^|[^A-Za-z0-9])(?:trace[_-]?id|x-b3-traceid)\s*(?:["']?\s*[=:]\s*["']?|\[))([0-9A-Za-z][0-9A-Za-z._:-]{4,})`)
 )
 
 type summaryEvent struct {
@@ -34,6 +37,9 @@ type exceptionGroup struct {
 	First   string `json:"first,omitempty"`
 	Last    string `json:"last,omitempty"`
 	TraceID string `json:"traceId,omitempty"`
+	Owner   string `json:"owner,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Shared  bool   `json:"shared,omitempty"`
 	Root    string `json:"root"`
 	lastAt  time.Time
 	firstAt time.Time
@@ -45,8 +51,9 @@ type logCoverage struct {
 	EarliestScanned string `json:"earliestScanned,omitempty"`
 	LatestScanned   string `json:"latestScanned,omitempty"`
 	ScannedLines    int    `json:"scannedLines"`
+	Matches         int    `json:"matches"`
 	CoversWindow    bool   `json:"coversWindow"`
-	Truncated       bool   `json:"truncated,omitempty"`
+	Truncated       bool   `json:"truncated"`
 	OmittedGroups   int    `json:"omittedGroups,omitempty"`
 	Note            string `json:"note,omitempty"`
 }
@@ -79,7 +86,15 @@ func (w *logOutput) closeSummary() {
 		w.events = append(w.events, *w.current)
 		w.current = nil
 	}
-	w.groups, w.omittedGroups = groupExceptions(w.events, w.opts.filter, w.opts.zone)
+	w.groups, w.omittedGroups, w.matched = groupExceptions(w.events, w.opts.filter, w.opts.zone, w.opts.serviceNames)
+	for i := range w.groups {
+		if w.opts.source != "" {
+			w.groups[i].Source = w.opts.source
+		}
+		if w.opts.shared {
+			w.groups[i].Shared = true
+		}
+	}
 }
 
 func (w *logOutput) coverage(truncated bool) logCoverage {
@@ -93,16 +108,16 @@ func (w *logOutput) coverage(truncated bool) logCoverage {
 	note := scanNoteOpen
 	covers := true
 	switch {
+	case w.incomplete || w.cut:
+		note, covers = "log input was incomplete", false
 	case w.earliest.IsZero():
 		note, covers = scanNoteNoStamp, false
 	case !since.IsZero() && w.earliest.After(since):
 		note, covers = scanNoteShort, false
+	case !since.IsZero() && w.latest.Before(since), !w.opts.until.IsZero() && w.latest.Before(until):
+		note, covers = scanNoteEarly, false
 	case !since.IsZero() || !until.IsZero():
 		note = scanNoteCovered
-	}
-	if truncated {
-		covers = false
-		note = "output truncated; " + note
 	}
 	return logCoverage{
 		RequestedSince:  formatLogTime(since, w.opts.zone),
@@ -110,11 +125,19 @@ func (w *logOutput) coverage(truncated bool) logCoverage {
 		EarliestScanned: formatLogTime(w.earliest, w.opts.zone),
 		LatestScanned:   formatLogTime(w.latest, w.opts.zone),
 		ScannedLines:    w.scanned,
+		Matches:         w.matchCount(),
 		CoversWindow:    covers,
 		Truncated:       truncated,
 		OmittedGroups:   w.omittedGroups,
 		Note:            note,
 	}
+}
+
+func (w *logOutput) matchCount() int {
+	if w == nil {
+		return 0
+	}
+	return w.matched
 }
 
 func (w *logOutput) summaryText(truncated bool) string {
@@ -123,19 +146,29 @@ func (w *logOutput) summaryText(truncated bool) string {
 	}
 	cov := w.coverage(truncated)
 	var b strings.Builder
-	fmt.Fprintf(&b, "scan: requested %s; earliest %s; latest %s; %d lines; %s\n",
-		requestedWindow(cov), emptyAsNone(cov.EarliestScanned), emptyAsNone(cov.LatestScanned), cov.ScannedLines, cov.Note)
+	fmt.Fprintf(&b, "coverage: requested %s; earliest %s; latest %s; scanned %d; covers=%t; %s\n",
+		requestedWindow(cov), emptyAsNone(cov.EarliestScanned), emptyAsNone(cov.LatestScanned), cov.ScannedLines, cov.CoversWindow, cov.Note)
+	fmt.Fprintf(&b, "matches: %d\ntruncated: %t\n", cov.Matches, cov.Truncated)
 	if len(w.groups) == 0 {
 		fmt.Fprintf(&b, "exceptions: 0\n")
 		return b.String()
 	}
 	fmt.Fprintf(&b, "exceptions: %d groups, newest first\n", len(w.groups)+cov.OmittedGroups)
 	for _, group := range w.groups {
-		trace := ""
+		extra := ""
 		if group.TraceID != "" {
-			trace = " trace=" + group.TraceID
+			extra += " trace=" + group.TraceID
 		}
-		fmt.Fprintf(&b, "%dx %s .. %s%s\n  %s\n", group.Count, emptyAsNone(group.First), emptyAsNone(group.Last), trace, group.Root)
+		if group.Owner != "" {
+			extra += " owner=" + group.Owner
+		}
+		if group.Source != "" {
+			extra += " source=" + group.Source
+		}
+		if group.Shared {
+			extra += " shared"
+		}
+		fmt.Fprintf(&b, "%dx %s .. %s%s\n  %s\n", group.Count, emptyAsNone(group.First), emptyAsNone(group.Last), extra, group.Root)
 	}
 	if cov.OmittedGroups > 0 {
 		fmt.Fprintf(&b, "%d older groups omitted\n", cov.OmittedGroups)
@@ -173,28 +206,33 @@ func formatLogTime(t time.Time, zone *time.Location) string {
 	return t.Format(time.RFC3339Nano)
 }
 
-func groupExceptions(events []summaryEvent, filter *regexp.Regexp, zone *time.Location) ([]exceptionGroup, int) {
-	by := map[string]*exceptionGroup{}
-	var order []string
+func groupExceptions(events []summaryEvent, filter *regexp.Regexp, zone *time.Location, names []string) ([]exceptionGroup, int, int) {
+	type groupKey struct {
+		root  string
+		owner string
+	}
+	by := map[groupKey]*exceptionGroup{}
+	matches := 0
 	for _, event := range events {
-		if filter != nil && !filter.MatchString(strings.Join(event.lines, "\n")) {
+		text := strings.Join(event.lines, "\n")
+		if filter != nil && !filter.MatchString(text) {
 			continue
 		}
 		root := rootException(event.lines)
 		if root == "" {
 			continue
 		}
-		key := strings.Join(strings.Fields(root), " ")
+		key := groupKey{root: strings.Join(strings.Fields(root), " "), owner: attributeService(text, names)}
 		group := by[key]
 		if group == nil {
-			group = &exceptionGroup{Root: displayRoot(key)}
+			group = &exceptionGroup{Root: displayRoot(key.root), Owner: key.owner}
 			by[key] = group
-			order = append(order, key)
 		}
 		group.Count++
+		matches++
 		trace := findTrace(event.lines)
 		if event.when.IsZero() {
-			if group.TraceID == "" {
+			if group.TraceID == "" && trace != "" {
 				group.TraceID = trace
 			}
 			continue
@@ -203,15 +241,19 @@ func groupExceptions(events []summaryEvent, filter *regexp.Regexp, zone *time.Lo
 			group.firstAt = event.when
 			group.First = formatLogTime(event.when, zone)
 		}
-		if group.lastAt.IsZero() || !event.when.Before(group.lastAt) {
+		newest := group.lastAt.IsZero() || !event.when.Before(group.lastAt)
+		if newest {
 			group.lastAt = event.when
 			group.Last = formatLogTime(event.when, zone)
+		}
+		// A later event that does not repeat the id must not wipe the one we have.
+		if trace != "" && (newest || group.TraceID == "") {
 			group.TraceID = trace
 		}
 	}
-	groups := make([]exceptionGroup, 0, len(order))
-	for _, key := range order {
-		groups = append(groups, *by[key])
+	groups := make([]exceptionGroup, 0, len(by))
+	for _, group := range by {
+		groups = append(groups, *group)
 	}
 	sort.Slice(groups, func(i, j int) bool {
 		if !groups[i].lastAt.Equal(groups[j].lastAt) {
@@ -220,14 +262,17 @@ func groupExceptions(events []summaryEvent, filter *regexp.Regexp, zone *time.Lo
 		if groups[i].Count != groups[j].Count {
 			return groups[i].Count > groups[j].Count
 		}
-		return groups[i].Root < groups[j].Root
+		if groups[i].Root != groups[j].Root {
+			return groups[i].Root < groups[j].Root
+		}
+		return groups[i].Owner < groups[j].Owner
 	})
 	omitted := 0
 	if len(groups) > summaryGroupLimit {
 		omitted = len(groups) - summaryGroupLimit
 		groups = groups[:summaryGroupLimit]
 	}
-	return groups, omitted
+	return groups, omitted, matches
 }
 
 func rootException(lines []string) string {
@@ -276,10 +321,52 @@ func messageAfterLevel(line string) string {
 func findTrace(lines []string) string {
 	for _, line := range lines {
 		if match := traceIDValue.FindStringSubmatch(line); match != nil {
-			return match[1]
+			id := strings.Trim(match[1], "\"'[]")
+			if id == "" || strings.EqualFold(id, "n/a") || strings.EqualFold(id, "null") || strings.EqualFold(id, "none") {
+				continue
+			}
+			return id
 		}
 	}
 	return ""
+}
+
+func attributeService(text string, names []string) string {
+	lower := strings.ToLower(text)
+	best := ""
+	for _, name := range names {
+		n := strings.ToLower(strings.TrimSpace(name))
+		if len(n) < 2 || !containsServiceName(lower, n) {
+			continue
+		}
+		if len(n) > len(best) {
+			best = n
+		}
+	}
+	return best
+}
+
+func containsServiceName(lowerText, name string) bool {
+	start := 0
+	for start < len(lowerText) {
+		i := strings.Index(lowerText[start:], name)
+		if i < 0 {
+			return false
+		}
+		i += start
+		before := i == 0 || !serviceNameByte(lowerText[i-1])
+		end := i + len(name)
+		after := end >= len(lowerText) || !serviceNameByte(lowerText[end])
+		if before && after {
+			return true
+		}
+		start = i + 1
+	}
+	return false
+}
+
+func serviceNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9'
 }
 
 func displayRoot(text string) string {

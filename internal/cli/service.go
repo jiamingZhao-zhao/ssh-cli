@@ -83,7 +83,7 @@ The attempt is appended to the audit log.`,
 				}
 				a.header(p.host)
 				start := time.Now()
-				outputs, runErr := a.runCommands(p, []string{command}, dur)
+				outputs, runErr := a.runCommands(p, []string{command}, dur, false)
 				v := view{
 					Host: p.host.Alias, Group: p.host.Group, Env: p.host.EnvName,
 					Action: action, Service: strings.TrimSpace(args[1]), Command: command,

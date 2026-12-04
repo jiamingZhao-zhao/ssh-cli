@@ -12,6 +12,7 @@ import (
 
 type commandOutput struct {
 	Truncated             bool             `json:"truncated,omitempty"`
+	OmittedBytes          int              `json:"omittedBytes,omitempty"`
 	Redacted              bool             `json:"redacted,omitempty"`
 	SkippedTimestampLines int              `json:"skippedTimestampLines,omitempty"`
 	Coverage              *logCoverage     `json:"coverage,omitempty"`
@@ -21,13 +22,13 @@ type commandOutput struct {
 	Connection            connectionInfo   `json:"connection"`
 	Command               string           `json:"command"`
 	ExitCode              int              `json:"exitCode"`
-	Stdout                string           `json:"stdout,omitempty"`
-	Stderr                string           `json:"stderr,omitempty"`
+	Stdout                string           `json:"stdout"`
+	Stderr                string           `json:"stderr"`
 }
 
 // runCommands dials once and runs each command. A remote non-zero status is
 // returned in the slice. Transport failures abort the rest.
-func (a *App) runCommands(p planned, commands []string, timeout time.Duration) ([]commandOutput, error) {
+func (a *App) runCommands(p planned, commands []string, timeout time.Duration, redactExec bool) ([]commandOutput, error) {
 	ctx := a.OperationContext
 	if ctx == nil {
 		ctx = context.Background()
@@ -70,13 +71,18 @@ func (a *App) runCommands(p planned, commands []string, timeout time.Duration) (
 			errLog = &logOutput{dst: errLimit, opts: logOutputOptions{redact: a.logOutput.redact}}
 			outWriter, errWriter = outLog, errLog
 		}
+		var outRedact, errRedact *execRedactor
+		if redactExec && !a.UseDaemon && !p.eff.NoDataOut {
+			outRedact, errRedact = &execRedactor{dst: outWriter}, &execRedactor{dst: errWriter}
+			outWriter, errWriter = outRedact, errRedact
+		}
 		info := connection
 		started := time.Now()
 		var code int
 		var runErr error
 		if a.UseDaemon {
 			caller := a.queryCopy(commandCtx)
-			code, runErr = caller.runViaDaemonObserved(p, command, outLimit, errLimit, timeout, &info)
+			code, runErr = caller.runViaDaemonObserved(p, command, outLimit, errLimit, timeout, &info, redactExec)
 		} else {
 			info.Reused = len(out) > 0
 			if info.Reused {
@@ -89,20 +95,29 @@ func (a *App) runCommands(p planned, commands []string, timeout time.Duration) (
 		if cancel != nil {
 			cancel()
 		}
+		if outRedact != nil {
+			outLimit.recordOmission(outRedact.finish())
+			errLimit.recordOmission(errRedact.finish())
+		}
 		if outLog != nil {
-			outLog.finish(runErr == nil)
+			outLog.finish(runErr == nil && code == 0)
 			errLog.finish(runErr == nil)
-			if text := outLog.summaryText(runErr != nil || outLog.cut); text != "" {
+			if text := outLog.summaryText(outLog.cut || outLimit.cut); text != "" {
 				_, _ = io.WriteString(outLimit, text)
 			}
 		}
-		row := commandOutput{Command: command, ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(), Truncated: outLimit.cut || errLimit.cut, Outcome: info.Outcome, Connection: info}
+		_ = outLimit.Flush()
+		_ = errLimit.Flush()
+		outputCut := outLimit.cut || errLimit.cut
+		if outLog != nil {
+			outputCut = outputCut || outLog.cut || errLog.cut
+		}
+		row := commandOutput{Command: command, ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(), Truncated: outputCut, OmittedBytes: outLimit.omittedBytes + errLimit.omittedBytes, Outcome: info.Outcome, Connection: info}
 		if outLog != nil {
 			row.Redacted = outLog.redacted || errLog.redacted
 			row.SkippedTimestampLines = outLog.unstamped
-			row.Truncated = row.Truncated || outLog.cut || errLog.cut || runErr != nil
 			if outLog.opts.summary {
-				cov := outLog.coverage(row.Truncated)
+				cov := outLog.coverage(outputCut)
 				row.Coverage = &cov
 				row.Exceptions = append([]exceptionGroup(nil), outLog.groups...)
 			}

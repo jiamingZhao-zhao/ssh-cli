@@ -29,11 +29,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
+const redactedExecPath = "/exec-redacted"
+
 type daemonRequest struct {
-	Readonly bool          `json:"readonly,omitempty"`
-	Alias    string        `json:"alias"`
-	Command  string        `json:"command"`
-	Timeout  time.Duration `json:"timeout"`
+	redact       bool
+	MaxLineBytes int           `json:"maxLineBytes,omitempty"`
+	Readonly     bool          `json:"readonly,omitempty"`
+	Alias        string        `json:"alias"`
+	Command      string        `json:"command"`
+	Timeout      time.Duration `json:"timeout"`
 }
 type daemonReply struct {
 	Connection   connectionInfo `json:"connection"`
@@ -44,6 +48,7 @@ type daemonReply struct {
 	Outcome      string         `json:"outcome"`
 	Truncated    bool           `json:"truncated"`
 	AuditWarning bool           `json:"auditWarning,omitempty"`
+	OmittedBytes int            `json:"omittedBytes,omitempty"`
 }
 
 func daemonPaths(dir string) (string, string) {
@@ -223,7 +228,7 @@ func (a *App) serveDaemonWithIdle(ctx context.Context, idleExit time.Duration) e
 			stopOnce.Do(func() { close(stopRequested) })
 			return
 		}
-		if r.Method != "POST" || r.URL.Path != "/exec" {
+		if r.Method != "POST" || r.URL.Path != "/exec" && r.URL.Path != redactedExecPath {
 			http.NotFound(w, r)
 			return
 		}
@@ -239,6 +244,11 @@ func (a *App) serveDaemonWithIdle(ctx context.Context, idleExit time.Duration) e
 		var in daemonRequest
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in) != nil || in.Alias == "" || strings.TrimSpace(in.Command) == "" {
 			http.Error(w, "invalid request", 400)
+			return
+		}
+		in.redact = r.URL.Path == redactedExecPath
+		if in.MaxLineBytes < 0 {
+			http.Error(w, "invalid output line limit", http.StatusBadRequest)
 			return
 		}
 		if in.Timeout < 0 || in.Timeout > time.Hour {
@@ -398,6 +408,19 @@ func (a *App) daemonExec(parent context.Context, pool *session.Pool, in daemonRe
 		var stdout, errout io.Writer = out, stderr
 		if eff.NoDataOut {
 			stdout, errout = io.Discard, io.Discard
+		} else if in.redact {
+			outLines := &outputLimiter{dst: out, maxLine: in.MaxLineBytes}
+			errLines := &outputLimiter{dst: stderr, maxLine: in.MaxLineBytes}
+			outRedact, errRedact := &execRedactor{dst: outLines}, &execRedactor{dst: errLines}
+			stdout, errout = outRedact, errRedact
+			defer func() {
+				outLines.recordOmission(outRedact.finish())
+				errLines.recordOmission(errRedact.finish())
+				_ = outLines.Flush()
+				_ = errLines.Flush()
+				out.omittedBytes += outLines.omittedBytes
+				stderr.omittedBytes += errLines.omittedBytes
+			}()
 		}
 		var err error
 		res.Outcome = "unknown"
@@ -411,7 +434,9 @@ func (a *App) daemonExec(parent context.Context, pool *session.Pool, in daemonRe
 		res.Error = err.Error()
 	}
 	res.Connection.ExecutionMS, res.Connection.Outcome = time.Since(start).Milliseconds(), res.Outcome
-	res.Stdout, res.Stderr, res.Truncated = out.String(), stderr.String(), out.cut || stderr.cut
+	res.Stdout, res.Stderr = out.String(), stderr.String()
+	res.OmittedBytes = out.omittedBytes + stderr.omittedBytes
+	res.Truncated = res.OmittedBytes > 0
 	summary := res.Stdout + res.Stderr
 	if eff.NoDataOut {
 		summary = guard.OutflowDiscarded
@@ -424,14 +449,14 @@ func (a *App) daemonExec(parent context.Context, pool *session.Pool, in daemonRe
 
 type daemonCapture struct {
 	bytes.Buffer
-	cut bool
+	omittedBytes int
 }
 
 func (b *daemonCapture) Write(p []byte) (int, error) {
 	n := len(p)
 	left := (64 << 10) - b.Len()
 	if n > left {
-		b.cut = true
+		b.omittedBytes += n - left
 		p = p[:left]
 	}
 	b.Buffer.Write(p)
@@ -439,17 +464,21 @@ func (b *daemonCapture) Write(p []byte) (int, error) {
 }
 
 func (a *App) runViaDaemon(p planned, command string, stdout, stderr io.Writer, timeout time.Duration) (int, error) {
-	return a.runViaDaemonObserved(p, command, stdout, stderr, timeout, &connectionInfo{})
+	return a.runViaDaemonObserved(p, command, stdout, stderr, timeout, &connectionInfo{}, false)
 }
 
-func (a *App) runViaDaemonObserved(p planned, command string, stdout, stderr io.Writer, timeout time.Duration, info *connectionInfo) (int, error) {
+func (a *App) runViaDaemonObserved(p planned, command string, stdout, stderr io.Writer, timeout time.Duration, info *connectionInfo, redact bool) (int, error) {
 	info.Mode, info.Outcome = "daemon", "not_started"
 	sock, tokenPath := daemonPaths(a.Dir)
 	token, err := os.ReadFile(tokenPath)
 	if err != nil {
 		return 0, exitcode.New(exitcode.Connect, "reuse daemon unavailable; start ssh-cli daemon serve: %s", err.Error())
 	}
-	body, err := json.Marshal(daemonRequest{Alias: p.host.Alias, Command: command, Timeout: timeout, Readonly: a.AutoDaemon || p.eff.Mode == config.ModeReadonly && p.dec.Allowed && !p.dec.NeedsConfirm})
+	in := daemonRequest{Alias: p.host.Alias, Command: command, Timeout: timeout, Readonly: a.AutoDaemon || p.eff.Mode == config.ModeReadonly && p.dec.Allowed && !p.dec.NeedsConfirm}
+	if redact {
+		in.MaxLineBytes = a.MaxLineBytes
+	}
+	body, err := json.Marshal(in)
 	if err != nil {
 		return 0, err
 	}
@@ -467,7 +496,12 @@ func (a *App) runViaDaemonObserved(p planned, command string, stdout, stderr io.
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: time.Hour + 10*time.Second}
-	r, err := http.NewRequestWithContext(ctx, "POST", "http://localhost/exec", bytes.NewReader(body))
+	endpoint := "/exec"
+	if redact {
+		// Older daemons reject this route before dispatch.
+		endpoint = redactedExecPath
+	}
+	r, err := http.NewRequestWithContext(ctx, "POST", "http://localhost"+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
 	}
@@ -480,6 +514,10 @@ func (a *App) runViaDaemonObserved(p planned, command string, stdout, stderr io.
 		return 0, exitcode.New(exitcode.Connect, "reuse reply lost; verify remote state before retry: %s", err.Error())
 	}
 	defer resp.Body.Close()
+	if redact && resp.StatusCode == http.StatusNotFound {
+		info.Outcome = "not_started"
+		return 0, exitcode.New(exitcode.Connect, "reuse daemon does not support redacted execution; restart it or use --direct")
+	}
 	if resp.StatusCode != 200 {
 		return 0, exitcode.New(exitcode.Connect, "reuse service rejected request: HTTP %d", resp.StatusCode)
 	}
@@ -497,11 +535,13 @@ func (a *App) runViaDaemonObserved(p planned, command string, stdout, stderr io.
 	if result.Truncated {
 		if w, ok := stdout.(*outputLimiter); ok {
 			w.cut = true
+			// The daemon reports a single count for both streams.
+			w.recordOmission(result.OmittedBytes)
 		}
 		if w, ok := stderr.(*outputLimiter); ok {
 			w.cut = true
 		}
-		fmt.Fprintln(a.Err, "warning: reuse output truncated to 64 KiB per stream")
+		fmt.Fprintln(a.Err, "warning: reuse output truncated by daemon")
 	}
 	if result.Error != "" {
 		return 0, exitcode.New(exitcode.Connect, "%s (outcome=%s)", result.Error, result.Outcome)

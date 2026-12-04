@@ -76,7 +76,7 @@ ssh-cli check -H app-a -H app-b --agent-mode --command "ss -tlnp" --command "jps
 ssh-cli logs -H app-a --unit nginx --since 15m --grep error --agent-mode
 ```
 
-`check` 会分别返回每项检查的状态。支持新参数的版本可以用 `check --tcp` 从指定 SSH 主机测试一个已登记的地址和端口。`logs --agent-mode` 会自动遮盖常见认证头；时间和关键字只在选出的最近日志窗口内查找。`logs --summary` 按根异常聚合该窗口，并说明扫描是否覆盖请求的时间。确认提示仍由用户在可见终端完成；stdout 和 stderr 都不是终端时会立即失败，正数 `--timeout` 也会限制这次等待。Agent 不代替确认。
+`check` 会分别返回每项检查的状态。支持新参数的版本可以用 `check --tcp` 从指定 SSH 主机测试一个已登记的地址和端口。`logs --agent-mode` 会自动遮盖常见认证头；时间和关键字只在 `--lines` 扫描预算内查找。`logs --summary` 把覆盖范围、匹配数和截断分开，再按根异常聚合。`logs --service <名>` 读取 `host service set` 登记的端口和日志，并标出共享日志属于哪个进程。`exec --agent-mode` 不带命令时从 stdin 读取脚本，并遮盖口令字段。确认提示仍由用户在可见终端完成；stdout 和 stderr 都不是终端时会立即失败，正数 `--timeout` 也会限制这次等待。Agent 不代替确认。
 
 Claude Code / Copilot CLI：
 

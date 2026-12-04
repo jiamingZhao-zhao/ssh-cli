@@ -33,8 +33,23 @@ func TestOutputLimitsDrainAndReset(t *testing.T) {
 			t.Fatalf("drain %d %v", n, e)
 		}
 	}
-	if !w.cut || b.String() != "abc\nxyz\n" {
-		t.Fatalf("%q cut=%v", b.String(), w.cut)
+	if !w.cut || b.String() != "def\n123\n" {
+		t.Fatalf("%q cut=%v omitted=%d", b.String(), w.cut, w.omittedBytes)
+	}
+}
+
+func TestOutputLimitKeepsLineTail(t *testing.T) {
+	var b bytes.Buffer
+	w := &outputLimiter{dst: &b, maxLine: 24}
+	line := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789TAIL\n"
+	if _, err := w.Write([]byte(line)); err != nil {
+		t.Fatal(err)
+	}
+	if !w.cut || w.omittedBytes == 0 || !strings.HasSuffix(strings.TrimRight(b.String(), "\n"), "TAIL") || !strings.Contains(b.String(), "+") {
+		t.Fatalf("%q cut=%v omitted=%d", b.String(), w.cut, w.omittedBytes)
+	}
+	if !utf8.Valid(b.Bytes()) {
+		t.Fatal("invalid utf-8")
 	}
 }
 func TestDaemonIdleExitCleansSocket(t *testing.T) {

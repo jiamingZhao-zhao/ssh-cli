@@ -92,7 +92,7 @@ func (a *App) collectQueries(op string, commands []string, perCommand, total tim
 				// Each host has private buffers, including daemon warnings.
 				var warnings strings.Builder
 				op.Err = &warnings
-				res.Commands, errors[i] = op.runCommands(p, commands, perCommand)
+				res.Commands, errors[i] = op.runCommands(p, commands, perCommand, false)
 				if warnings.Len() > 0 {
 					res.Warnings = append(res.Warnings, strings.TrimSpace(warnings.String()))
 				}
@@ -123,27 +123,35 @@ func (a *App) collectQueries(op string, commands []string, perCommand, total tim
 	}
 	wg.Wait()
 	for i, p := range plan {
-		for _, row := range results[i].Commands {
-			entry := meta
-			entry.command = row.Command
-			code := row.ExitCode
-			var runErr error
-			if row.Error != "" {
-				runErr = fmt.Errorf("%s", row.Error)
-			}
-			if runErr != nil {
-				code = exitcode.Connect
-			}
-			summary := summarizeOutputs(row.Stdout, row.Stderr, row.Truncated, row.Error)
-			if p.eff.NoDataOut {
-				summary = guard.OutflowDiscarded
-			}
-			if err := a.auditHost(entry, p, started[i], code, runErr, summary); err != nil {
-				return results, err
-			}
+		if err := a.auditQueries(meta, p, started[i], results[i].Commands, true); err != nil {
+			return results, err
 		}
 	}
 	return results, nil
+}
+
+func (a *App) auditQueries(meta auditMeta, p planned, started time.Time, rows []commandOutput, includeOutput bool) error {
+	for _, row := range rows {
+		entry := meta
+		entry.command = row.Command
+		code := row.ExitCode
+		var runErr error
+		if row.Error != "" {
+			runErr = fmt.Errorf("%s", row.Error)
+			code = exitcode.Connect
+		}
+		summary := row.Error
+		if includeOutput {
+			summary = summarizeOutputs(row.Stdout, row.Stderr, row.Truncated, row.Error)
+		}
+		if p.eff.NoDataOut {
+			summary = guard.OutflowDiscarded
+		}
+		if err := a.auditHost(entry, p, started, code, runErr, summary); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func queryExit(results []queryResult) error {

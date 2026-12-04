@@ -209,6 +209,58 @@ type Host struct {
 	// Empty means a direct TCP connection. The interactive shell, exec,
 	// SFTP, and metrics all run on this host; Via is transport only.
 	Via string `yaml:"via,omitempty"`
+	// Services names processes on this host for logs --service.
+	// It does not change the SSH address, user, or policy.
+	Services map[string]*Service `yaml:"services,omitempty" json:"services,omitempty"`
+}
+
+// Service is one named process. Port is its listen port. Logs are absolute
+// paths already known to belong to it. Discovery can fill in a missing port
+// or a log the process actually has open.
+type Service struct {
+	Port int      `yaml:"port,omitempty" json:"port,omitempty"`
+	Logs []string `yaml:"logs,omitempty" json:"logs,omitempty"`
+}
+
+func validateServices(alias string, services map[string]*Service) error {
+	if len(services) > 32 {
+		return fmt.Errorf("host %q: at most 32 services", alias)
+	}
+	for name, svc := range services {
+		if !ValidName(name) {
+			return fmt.Errorf("host %q: invalid service name %q", alias, name)
+		}
+		if svc == nil {
+			return fmt.Errorf("host %q: service %q is null", alias, name)
+		}
+		if svc.Port < 0 || svc.Port > 65535 {
+			return fmt.Errorf("host %q: service %q: invalid port %d", alias, name, svc.Port)
+		}
+		if svc.Port == 0 && len(svc.Logs) == 0 {
+			return fmt.Errorf("host %q: service %q needs a port or a log path", alias, name)
+		}
+		if len(svc.Logs) > 8 {
+			return fmt.Errorf("host %q: service %q: at most 8 log paths", alias, name)
+		}
+		for _, p := range svc.Logs {
+			if !validServiceLog(p) {
+				return fmt.Errorf("host %q: service %q: log path must be an absolute path without shell syntax", alias, name)
+			}
+		}
+	}
+	return nil
+}
+
+func validServiceLog(p string) bool {
+	if p == "" || len(p) > 512 || !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\r\n'\"\\$;|&<>*?(){}[]`") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // PortOrDefault returns the TCP port, defaulting to 22.
@@ -593,6 +645,9 @@ func (c *Config) Validate() error {
 			}
 			if h.Port < 0 || h.Port > 65535 {
 				return fmt.Errorf("host %q: invalid port %d", alias, h.Port)
+			}
+			if err := validateServices(alias, h.Services); err != nil {
+				return err
 			}
 			switch h.Auth {
 			case "", "password", "key", "agent":

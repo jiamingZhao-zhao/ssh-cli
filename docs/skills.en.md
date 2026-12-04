@@ -76,7 +76,7 @@ ssh-cli check -H app-a -H app-b --agent-mode --command "ss -tlnp" --command "jps
 ssh-cli logs -H app-a --unit nginx --since 15m --grep error --agent-mode
 ```
 
-`check` reports each command independently. On newer builds, `check --tcp` checks one registered IP and port from the selected SSH host, and `logs --agent-mode` masks common authentication headers. Log filters cover only the selected recent window. `logs --summary` aggregates Java exceptions in that window and reports whether the scanned lines cover the requested time. Required confirmations remain the user's responsibility in an interactive terminal; with no visible terminal the command fails immediately, and a positive `--timeout` also bounds that prompt.
+`check` reports each command independently. On newer builds, `check --tcp` checks one registered IP and port from the selected SSH host, and `logs --agent-mode` masks common authentication headers. Log filters apply inside the `--lines` scan budget. `logs --summary` separates coverage, match count and truncation, then aggregates Java exceptions. `logs --service <name>` reads the port and logs from `host service set` and shows which process holds a shared file. `exec --agent-mode` with no command reads the remote script from stdin and masks password fields. Required confirmations remain the user's responsibility in an interactive terminal; with no visible terminal the command fails immediately, and a positive `--timeout` also bounds that prompt.
 
 Claude Code / Copilot CLI:
 
