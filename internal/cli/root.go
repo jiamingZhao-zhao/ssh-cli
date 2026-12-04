@@ -57,6 +57,13 @@ type App struct {
 var ttyCheck = defaultTTY
 
 func defaultTTY() bool {
+	// The caller can only answer a prompt it can see. On Windows a process
+	// whose stdout and stderr are pipes may still own a console: opening
+	// CONIN$/CONOUT$ then blocks forever, and the prompt never appears in
+	// the captured output. The command timeout has not started yet.
+	if !term.IsTerminal(int(os.Stdout.Fd())) && !term.IsTerminal(int(os.Stderr.Fd())) {
+		return false
+	}
 	f, err := openTTY()
 	if err != nil {
 		return false

@@ -11,16 +11,18 @@ import (
 )
 
 type commandOutput struct {
-	Truncated             bool           `json:"truncated,omitempty"`
-	Redacted              bool           `json:"redacted,omitempty"`
-	SkippedTimestampLines int            `json:"skippedTimestampLines,omitempty"`
-	Outcome               string         `json:"outcome"`
-	Error                 string         `json:"error,omitempty"`
-	Connection            connectionInfo `json:"connection"`
-	Command               string         `json:"command"`
-	ExitCode              int            `json:"exitCode"`
-	Stdout                string         `json:"stdout,omitempty"`
-	Stderr                string         `json:"stderr,omitempty"`
+	Truncated             bool             `json:"truncated,omitempty"`
+	Redacted              bool             `json:"redacted,omitempty"`
+	SkippedTimestampLines int              `json:"skippedTimestampLines,omitempty"`
+	Coverage              *logCoverage     `json:"coverage,omitempty"`
+	Exceptions            []exceptionGroup `json:"exceptions,omitempty"`
+	Outcome               string           `json:"outcome"`
+	Error                 string           `json:"error,omitempty"`
+	Connection            connectionInfo   `json:"connection"`
+	Command               string           `json:"command"`
+	ExitCode              int              `json:"exitCode"`
+	Stdout                string           `json:"stdout,omitempty"`
+	Stderr                string           `json:"stderr,omitempty"`
 }
 
 // runCommands dials once and runs each command. A remote non-zero status is
@@ -90,12 +92,20 @@ func (a *App) runCommands(p planned, commands []string, timeout time.Duration) (
 		if outLog != nil {
 			outLog.finish(runErr == nil)
 			errLog.finish(runErr == nil)
+			if text := outLog.summaryText(runErr != nil || outLog.cut); text != "" {
+				_, _ = io.WriteString(outLimit, text)
+			}
 		}
 		row := commandOutput{Command: command, ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String(), Truncated: outLimit.cut || errLimit.cut, Outcome: info.Outcome, Connection: info}
 		if outLog != nil {
 			row.Redacted = outLog.redacted || errLog.redacted
 			row.SkippedTimestampLines = outLog.unstamped
 			row.Truncated = row.Truncated || outLog.cut || errLog.cut || runErr != nil
+			if outLog.opts.summary {
+				cov := outLog.coverage(row.Truncated)
+				row.Coverage = &cov
+				row.Exceptions = append([]exceptionGroup(nil), outLog.groups...)
+			}
 		}
 		if runErr != nil {
 			row.Error = runErr.Error()

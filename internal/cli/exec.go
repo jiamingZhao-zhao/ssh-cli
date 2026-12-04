@@ -58,6 +58,9 @@ Transmission depends on how many arguments follow --.
 SSH does not request a login shell by default. --login explicitly runs Bash
 as a non-interactive login shell, which can load /etc/profile. It is direct-only,
 denied in readonly, and requires host confirmation in standard mode.
+If stdout and stderr are not a terminal, that confirmation fails immediately
+instead of waiting on a console the caller cannot see. A positive --timeout
+also bounds the prompt; the remote command is not started while it is waiting.
 Non-interactive and agent calls default to a 30s timeout; set --timeout 0
 explicitly to disable the command deadline. A timeout does not prove remote exit.
 
@@ -185,7 +188,7 @@ retried or sent again after dispatch.`,
 		},
 	}
 	cmd.Flags().StringVar(&timeout, "timeout", "", "command timeout (non-interactive default 30s; 0 disables the command deadline)")
-	cmd.Flags().BoolVar(&login, "login", false, "run via a non-interactive Bash login shell (direct SSH, policy applies)")
+	cmd.Flags().BoolVar(&login, "login", false, "run via a non-interactive Bash login shell (direct SSH; no visible terminal fails immediately, positive --timeout bounds the prompt)")
 	cmd.Flags().StringVar(&script, "script", "", "read the remote script from a file")
 	cmd.Flags().BoolVar(&fromStdin, "stdin", false, "read the remote script from stdin")
 	cmd.Flags().BoolVar(&allowOutflow, "allow-outflow", false, "return stdout and stderr from a noDataOutflow env; requires typing outflow")
@@ -220,14 +223,14 @@ func (a *App) runAll(meta auditMeta, plan []planned, remote, scriptBody string, 
 	final := 0
 	for _, p := range plan {
 		if p.dec.NeedsConfirm {
-			if err := confirmAlias(p.host.Alias, a.Yes); err != nil {
+			if err := confirmAliasWithin(p.host.Alias, a.Yes, timeout); err != nil {
 				a.logDenial(meta, p.host, &p.dec, err.Error())
 				return err
 			}
 		}
 		suppress, needsOut := guard.ExecOutflow(p.eff.NoDataOut, allowOutflow)
 		if needsOut {
-			if err := confirmOutflow(a.Yes); err != nil {
+			if err := confirmOutflowWithin(a.Yes, timeout); err != nil {
 				a.logDenial(meta, p.host, &p.dec, err.Error())
 				return err
 			}
@@ -314,17 +317,17 @@ func (a *App) runAll(meta auditMeta, plan []planned, remote, scriptBody string, 
 	return nil
 }
 
-func (a *App) confirmAll(meta auditMeta, plan []planned, allowOutflow bool) error {
+func (a *App) confirmAll(meta auditMeta, plan []planned, allowOutflow bool, timeout time.Duration) error {
 	askedOut := false
 	for _, p := range plan {
 		if p.dec.NeedsConfirm {
-			if err := confirmAlias(p.host.Alias, a.Yes); err != nil {
+			if err := confirmAliasWithin(p.host.Alias, a.Yes, timeout); err != nil {
 				a.logDenial(meta, p.host, &p.dec, err.Error())
 				return err
 			}
 		}
 		if _, needs := guard.ExecOutflow(p.eff.NoDataOut, allowOutflow); needs && !askedOut {
-			if err := confirmOutflow(a.Yes); err != nil {
+			if err := confirmOutflowWithin(a.Yes, timeout); err != nil {
 				a.logDenial(meta, p.host, &p.dec, err.Error())
 				return err
 			}
@@ -335,7 +338,7 @@ func (a *App) confirmAll(meta auditMeta, plan []planned, allowOutflow bool) erro
 }
 
 func (a *App) runParallel(meta auditMeta, plan []planned, remote, scriptBody string, timeout time.Duration, allowOutflow bool, parallel int, warnings []string) error {
-	if err := a.confirmAll(meta, plan, allowOutflow); err != nil {
+	if err := a.confirmAll(meta, plan, allowOutflow, timeout); err != nil {
 		return err
 	}
 	results := make([]execResult, len(plan))

@@ -92,7 +92,7 @@ func logSnapshotCommand(file, unit, container, grep, since, until string, lines 
 
 func (a *App) logsCmd() *cobra.Command {
 	var unit, container, grep, pattern, since, until, offset, timeout string
-	var redact bool
+	var redact, summary bool
 	var lines int
 	cmd := &cobra.Command{Use: "logs [file]", Short: "Read a bounded log snapshot from a file, unit or container", Args: cobra.MaximumNArgs(1),
 		Long: `Read recent lines (default 200, max 5000). Use --grep for a literal
@@ -103,11 +103,18 @@ and RFC3339, optionally in brackets. Naive timestamps use --file-offset (UTC by
 default). Continuation lines inherit the prior timestamp; regex matches lines.
 --agent-mode (or --redact) masks common authentication headers before retaining
 or auditing any output. Redaction and local filters use direct SSH.
+--summary aggregates Java exceptions in the scanned lines by root cause and
+prints count, first and last time, and the trace id of the newest occurrence.
+Its first line states the requested window, the earliest scanned timestamp,
+and whether the read was truncated. Newest groups come first. For files,
+--since still applies only to the last --lines. --summary does not discover
+log files by port or PID.
 .gz files are decompressed and tailed within the timeout. Never follows logs.
 Pipeline exit status alone cannot prove upstream log retrieval succeeded;
 inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.`,
 		Example: `  ssh-cli logs -H app --unit nginx --since 15m --grep error --agent-mode
-  ssh-cli logs -H app /var/log/app.log --lines 2000 --since 10m --until 5m --file-offset +08:00 --regex 'ERROR|timeout' --agent-mode`,
+  ssh-cli logs -H app /var/log/app.log --lines 2000 --since 10m --until 5m --file-offset +08:00 --regex 'ERROR|timeout' --agent-mode
+  ssh-cli logs -H app /var/log/app.log --lines 1600 --since 45m --file-offset +08:00 --summary`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			file := ""
 			if len(args) > 0 {
@@ -130,9 +137,9 @@ inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.
 			}
 			remoteGrep, remoteSince, remoteUntil := grep, since, until
 			redact = redact || a.AgentProfile
-			if redact || pattern != "" || file != "" && (since != "" || until != "") {
+			if summary || redact || pattern != "" || file != "" && (since != "" || until != "") {
 				if a.UseDaemon || a.RequestAuto {
-					return exitcode.New(exitcode.Usage, "redacted or locally filtered logs require direct SSH; remove --daemon or --auto-daemon")
+					return exitcode.New(exitcode.Usage, "redacted, summarized or locally filtered logs require direct SSH; remove --daemon or --auto-daemon")
 				}
 				zone, err := time.Parse("-07:00", offset)
 				if err != nil || len(offset) != 6 || zone.Format("-07:00") != offset && offset != "-00:00" {
@@ -149,8 +156,8 @@ inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.
 					}
 				}
 				_, seconds := zone.Zone()
-				a.logOutput = &logOutputOptions{redact: redact, filter: filter, zone: time.FixedZone(offset, seconds)}
-				if file != "" {
+				a.logOutput = &logOutputOptions{redact: redact, filter: filter, zone: time.FixedZone(offset, seconds), summary: summary, requestedSince: start, requestedUntil: end}
+				if file != "" && (since != "" || until != "") {
 					a.logOutput.since, a.logOutput.until = start, end
 					remoteSince, remoteUntil = "", ""
 				}
@@ -175,7 +182,7 @@ inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.
 				return err
 			}
 			if a.JSON {
-				if err := a.emit(map[string]any{"results": results, "windowLines": lines, "filterScope": "recent_lines", "since": since, "until": until, "redactionEnabled": redact, "pipelineStatusUnverified": remoteGrep != "" || strings.HasSuffix(file, ".gz")}); err != nil {
+				if err := a.emit(map[string]any{"results": results, "windowLines": lines, "filterScope": "recent_lines", "since": since, "until": until, "redactionEnabled": redact, "summary": summary, "pipelineStatusUnverified": remoteGrep != "" || strings.HasSuffix(file, ".gz")}); err != nil {
 					return err
 				}
 			} else {
@@ -192,6 +199,7 @@ inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.
 	cmd.Flags().StringVar(&until, "until", "", "inclusive time window end: duration ago or RFC3339")
 	cmd.Flags().StringVar(&offset, "file-offset", "+00:00", "UTC offset for plain file timestamps without a timezone")
 	cmd.Flags().BoolVar(&redact, "redact", false, "mask common authentication headers (always on in agent mode)")
+	cmd.Flags().BoolVar(&summary, "summary", false, "aggregate Java exceptions by root cause instead of printing stacks")
 	cmd.Flags().IntVar(&lines, "lines", 200, "recent lines to read (1..5000)")
 	cmd.Flags().StringVar(&timeout, "timeout", "", "whole request budget including connection (default 15s)")
 	return cmd
