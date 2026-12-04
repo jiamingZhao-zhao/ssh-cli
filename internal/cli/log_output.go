@@ -48,10 +48,12 @@ func maskLogHeaders(line string) (string, bool) {
 }
 
 type logOutputOptions struct {
-	redact       bool
-	filter       *regexp.Regexp
-	since, until time.Time
-	zone         *time.Location
+	redact                         bool
+	filter                         *regexp.Regexp
+	since, until                   time.Time
+	zone                           *time.Location
+	summary                        bool
+	requestedSince, requestedUntil time.Time
 }
 
 type logOutput struct {
@@ -61,7 +63,12 @@ type logOutput struct {
 	opts                                              logOutputOptions
 	line                                              []byte
 	overflow, cut, redacted, inWindow, previousHeader bool
-	unstamped                                         int
+	unstamped, scanned                                int
+	earliest, latest                                  time.Time
+	current                                           *summaryEvent
+	events                                            []summaryEvent
+	groups                                            []exceptionGroup
+	omittedGroups                                     int
 }
 
 func (w *logOutput) Write(data []byte) (int, error) {
@@ -94,6 +101,7 @@ func (w *logOutput) finish(complete bool) {
 	if complete {
 		w.flush("")
 	}
+	w.closeSummary()
 }
 
 func (w *logOutput) flush(newline string) {
@@ -107,6 +115,7 @@ func (w *logOutput) flush(newline string) {
 	}
 	line := strings.TrimSuffix(string(w.line), "\r")
 	w.line = w.line[:0]
+	w.scanned++
 	if w.opts.redact {
 		if w.previousHeader && strings.TrimLeft(line, " \t") != line {
 			line = "[REDACTED]"
@@ -115,17 +124,16 @@ func (w *logOutput) flush(newline string) {
 		}
 		w.redacted = w.redacted || w.previousHeader
 	}
+	when, stamped := parseLogStamp(line, w.opts.zone)
+	if stamped {
+		w.observeStamp(when)
+	}
 	if !w.opts.since.IsZero() || !w.opts.until.IsZero() {
-		if stamp := logTimestamp.FindStringSubmatch(line); len(stamp) > 0 {
-			value := strings.Replace(stamp[1], " ", "T", 1)
-			when, err := time.Parse(time.RFC3339Nano, value)
-			if err != nil {
-				when, err = time.ParseInLocation("2006-01-02T15:04:05", value, w.opts.zone)
-			}
-			w.inWindow = err == nil && (w.opts.since.IsZero() || !when.Before(w.opts.since)) && (w.opts.until.IsZero() || !when.After(w.opts.until))
-			if err != nil {
-				w.unstamped++
-			}
+		if stamped {
+			w.inWindow = (w.opts.since.IsZero() || !when.Before(w.opts.since)) && (w.opts.until.IsZero() || !when.After(w.opts.until))
+		} else if logTimestamp.MatchString(line) {
+			w.inWindow = false
+			w.unstamped++
 		} else if !w.inWindow {
 			w.unstamped++
 		}
@@ -133,9 +141,35 @@ func (w *logOutput) flush(newline string) {
 			return
 		}
 	}
+	if w.opts.summary {
+		w.absorbSummary(line, when, stamped)
+		return
+	}
 	if w.opts.filter == nil || w.opts.filter.MatchString(line) {
 		_, _ = io.WriteString(w.dst, line+newline)
 	}
+}
+
+func parseLogStamp(line string, zone *time.Location) (time.Time, bool) {
+	stamp := logTimestamp.FindStringSubmatch(line)
+	if len(stamp) == 0 {
+		return time.Time{}, false
+	}
+	value := strings.Replace(strings.Replace(stamp[1], " ", "T", 1), ",", ".", 1)
+	if when, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return when, true
+	}
+	loc := zone
+	if loc == nil {
+		loc = time.UTC
+	}
+	if when, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", value, loc); err == nil {
+		return when, true
+	}
+	if when, err := time.ParseInLocation("2006-01-02T15:04:05", value, loc); err == nil {
+		return when, true
+	}
+	return time.Time{}, false
 }
 
 func logBoundary(raw string, now time.Time) (time.Time, error) {

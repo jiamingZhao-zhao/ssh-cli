@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"golang.org/x/term"
 
@@ -51,6 +52,10 @@ func (a *App) supplyPhrase(expect string) (string, error) {
 }
 
 func confirmOutflow(yes bool) error {
+	return confirmOutflowWithin(yes, 0)
+}
+
+func confirmOutflowWithin(yes bool, wait time.Duration) error {
 	if yes {
 		if !ttyCheck() {
 			return exitcode.New(exitcode.Denied, "--yes is only valid on an interactive TTY")
@@ -65,10 +70,14 @@ func confirmOutflow(yes bool) error {
 		return exitcode.New(exitcode.Denied, "type %q to confirm; confirmation requires an interactive TTY", guard.OutflowPhrase)
 	}
 	defer f.Close()
-	return confirmTyped(guard.OutflowPhrase, "phrase", f, f)
+	return confirmTypedWait(guard.OutflowPhrase, "phrase", f, f, wait)
 }
 
 func confirmAlias(alias string, yes bool) error {
+	return confirmAliasWithin(alias, yes, 0)
+}
+
+func confirmAliasWithin(alias string, yes bool, wait time.Duration) error {
 	if yes {
 		if !ttyCheck() {
 			return exitcode.New(exitcode.Denied, "--yes is only valid on an interactive TTY")
@@ -83,7 +92,7 @@ func confirmAlias(alias string, yes bool) error {
 		return exitcode.New(exitcode.Denied, "host %s requires confirmation on an interactive TTY", alias)
 	}
 	defer f.Close()
-	return confirmFrom(alias, f, f)
+	return confirmTypedWait(alias, "host alias", f, f, wait)
 }
 
 func confirmFrom(alias string, in io.Reader, out io.Writer) error {
@@ -91,8 +100,15 @@ func confirmFrom(alias string, in io.Reader, out io.Writer) error {
 }
 
 func confirmTyped(expect, noun string, in io.Reader, out io.Writer) error {
+	return confirmTypedWait(expect, noun, in, out, 0)
+}
+
+func confirmTypedWait(expect, noun string, in io.Reader, out io.Writer, wait time.Duration) error {
 	fmt.Fprintf(out, "type %s %q to confirm: ", noun, expect)
-	line, err := bufio.NewReader(in).ReadString('\n')
+	line, err := readConfirmLine(in, wait)
+	if wait > 0 && err != nil && line == "" && strings.Contains(err.Error(), "timed out") {
+		return exitcode.New(exitcode.Denied, "confirmation timed out after %s waiting for %s %q; remote command was not started", wait, noun, expect)
+	}
 	if err != nil && line == "" {
 		return exitcode.New(exitcode.Denied, "confirmation failed for %s %s", noun, expect)
 	}
@@ -100,6 +116,29 @@ func confirmTyped(expect, noun string, in io.Reader, out io.Writer) error {
 		return exitcode.New(exitcode.Denied, "confirmation did not match %s %q", noun, expect)
 	}
 	return nil
+}
+
+func readConfirmLine(in io.Reader, wait time.Duration) (string, error) {
+	if wait <= 0 {
+		return bufio.NewReader(in).ReadString('\n')
+	}
+	type readResult struct {
+		line string
+		err  error
+	}
+	done := make(chan readResult, 1)
+	go func() {
+		line, err := bufio.NewReader(in).ReadString('\n')
+		done <- readResult{line, err}
+	}()
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case result := <-done:
+		return result.line, result.err
+	case <-timer.C:
+		return "", fmt.Errorf("confirmation timed out after %s", wait)
+	}
 }
 
 func readPassword(in io.Reader, errw io.Writer, fromStdin bool) (string, error) {

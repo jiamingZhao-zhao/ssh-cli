@@ -125,6 +125,16 @@ func TestWindowsConsoleDetached(t *testing.T) {
 func TestWindowsConsoleHelper(t *testing.T) {
 	switch os.Getenv("SSH_CLI_TEST_CONSOLE") {
 	case "interactive":
+		// This process inherits the parent's captured pipes. Point the streams
+		// the caller watches at the pseudoconsole before deciding it is a TTY.
+		// A leftover console must not count when stdout and stderr stay pipes.
+		visible, err := openTTY()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer visible.Close()
+		os.Stdout = visible.out
+		os.Stderr = visible.out
 		if !defaultTTY() {
 			t.Fatal("real Windows console was not detected")
 		}
