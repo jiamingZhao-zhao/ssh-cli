@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -125,7 +126,7 @@ func (a *App) plan(cfg *config.Config, hosts []config.ResolvedHost, meta auditMe
 			}
 			a.logDenial(meta, p.host, &p.dec, msg)
 			if confirmErr == nil {
-				confirmErr = exitcode.New(exitcode.Denied, "%s", msg)
+				confirmErr = exitcode.New(exitcode.Denied, "%s; %s", msg, confirmationHandoff(p.host, runtime.GOOS))
 			}
 		}
 		if confirmErr != nil {
