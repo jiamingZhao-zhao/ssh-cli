@@ -29,7 +29,12 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$tag" dist/* \
-              --title "$tag" \
-              --notes "Assets built by scripts/package.sh from ${tag}."
+            notes="docs/releases/${tag}.md"
+            if [[ -f "$notes" ]]; then
+              gh release create "$tag" dist/* --title "$tag" --notes-file "$notes"
+            else
+              gh release create "$tag" dist/* \
+                --title "$tag" \
+                --notes "Assets built by scripts/package.sh from ${tag}."
+            fi
           fi

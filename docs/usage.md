@@ -218,6 +218,16 @@ ssh-cli keys known remove 192.0.2.10:22
 
 `upload` 默认直接覆盖已有普通文件。`--backup` 会先把原文件复制为 `<路径>.ssh-cli.bak`（同一秒内再次备份会加上 Unix 时间后缀），复制失败则不写入。`--confirm-overwrite` 在覆盖前要求输入主机别名；没有 TTY 时退出 253，原文件保持不变。`--json` 在成功时增加 `bytes`、`durationMs`、`sha256`。`sha256` 是按上传计划顺序拼接的普通文件内容，不含目录名和权限。`backups` 列出这次写出的备份路径。下载的 JSON 形状不变。
 
+### systemd 操作回执
+
+```bash
+ssh-cli service -H main --env preprod stop nginx.service --receipt
+```
+
+`--receipt` 仅用于 `start` / `stop` / `restart` / `reload`，要求只选中一台主机，并写出完整的 `.service` 单元名。原有权限和确认规则照常执行。命令报告退出码后（包括非零），只尝试一次独立受策略控制的 `systemctl show`，不自动重试操作，不提升权限。状态查询被拦截、未完成或返回不完整时，显示 `unverified`（未验证）；操作本身未报告完成时不做状态查询。
+
+例如，`Operation: remote exit code 1` 和 `Service state: LoadState=loaded ActiveState=failed SubState=failed MainPID=0` 可以同时出现：命令返回 1，systemd 仍把单元标记为失败，同时没有跟踪的主进程。回执是即时状态快照，不代表健康检查，也不证明结果由这次操作造成。脚本仍按原退出码判断；加 `--json` 时用 `results[].receipt` 分开读取操作结果与状态。
+
 ## 远程目录与 shell 历史
 
 `ls` 和 `history` 用和 `exec` 一样的主机选择与策略。成功、失败和被拒绝都写入审计。命令行的 `source` 为 `cli`，本机页面为 `ui`。请求体里自报 `source=ui` 不能跳过策略。页面只在监听回环时可以不逐条套用历史命令的文本策略；`noDataOutflow` 仍会抑制正文，确认短语仍是 `outflow`。列目录在 `noDataOutflow` 下直接拒绝。
