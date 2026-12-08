@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,6 +56,10 @@ Transmission depends on how many arguments follow --.
 
   PowerShell: use single quotes to send a remote variable without local expansion:
     ssh-cli exec -H main -- 'echo $PATH'
+  cmd.exe: use double quotes to pass a whole command as one argument:
+    ssh-cli exec -H main -- "echo $PATH"
+  For simple commands, separate arguments work in either shell:
+    ssh-cli exec -H main -- systemctl status nginx
 
   Agent mode with no command reads the remote script from stdin, so a local
   PowerShell pipeline does not parse |, $0 or braces before ssh-cli sees them.
@@ -142,6 +147,10 @@ retried or sent again after dispatch.`,
 				command = shellCommand(args)
 				remote = command
 				warnings = a.warnMSYS(args)
+				if warning := cmdSingleQuoteWarning(runtime.GOOS, args); warning != "" {
+					fmt.Fprintf(a.Err, "warning: %s\n", warning)
+					warnings = append(warnings, warning)
+				}
 			}
 			if strings.TrimSpace(command) == "" {
 				return exitcode.New(exitcode.Usage, "empty command")

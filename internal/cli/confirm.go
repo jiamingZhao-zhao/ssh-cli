@@ -10,10 +10,39 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/config"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/confirmgate"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/exitcode"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/guard"
 )
+
+// confirmationHandoff leaves the command and gate untouched. Only the
+// read-only policy inspection command is rendered, never the original argv.
+func confirmationHandoff(host config.ResolvedHost, goos string) string {
+	terminal := "a visible terminal"
+	if goos == "windows" {
+		terminal = "a visible CMD or PowerShell window"
+	}
+	hint := fmt.Sprintf("remote operation was not started; hand off to an operator in %s to review and type host alias %q for environment %q at the confirmation prompt", terminal, host.Alias, host.EnvName)
+	if safeHandoffSelector(host.Alias) && safeHandoffSelector(host.EnvName) && safeHandoffSelector(host.Group) {
+		hint += fmt.Sprintf(". Inspect locally (use the same --config if set): ssh-cli policy show -H %s --group %s --env %s", host.Alias, host.Group, host.EnvName)
+	}
+	return hint
+}
+
+// Limit copyable selectors to words that are literal in POSIX shells, CMD,
+// and PowerShell, and cannot be mistaken for flags.
+func safeHandoffSelector(s string) bool {
+	if s == "" || s[0] == '-' {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' || c == '.') {
+			return false
+		}
+	}
+	return true
+}
 
 // withConfirm runs op once. If it returns a confirmgate error, the phrase is
 // collected (--yes on a TTY, or a typed prompt) and op runs again.

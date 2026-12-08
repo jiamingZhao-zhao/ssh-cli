@@ -100,6 +100,26 @@ ssh-cli policy dangerous set --enable --rule rm-root
 
 策略检查用的是同一条命令字符串，所以 `policy explain` 看到的和远端将要执行的一致。
 
+### Windows：按你使用的终端复制命令
+
+没有管道或重定向时，两种终端都可以不加外层引号：
+
+```text
+ssh-cli exec -H main -- systemctl status nginx
+```
+
+发送一整段远端 shell 命令时，CMD 用双引号，PowerShell 可以用单引号保留远端变量：
+
+```batch
+ssh-cli exec -H main -- "echo $PATH"
+```
+
+```powershell
+ssh-cli exec -H main -- 'echo $PATH'
+```
+
+如果把 PowerShell 写法贴进 CMD，单引号可能会随参数一起发往远端。ssh-cli 会在识别到这种参数形状时警告，但不会修改参数。需要交互确认而当前窗口不可交互时，操作不会开始；按提示在可见终端核对目标和输入主机别名。错误里的 `policy show` 只查看当前策略，不会连接服务器或重放原操作。
+
 ## 先看策略，再执行
 
 `ssh-cli policy show -H main` 只读本机 `hosts.yaml`，不连接、不执行。它列出确认门槛（`confirm`）、受保护路径、能力开关，以及环境规则：`maxMode`、`defaultPolicy`、`noDataOutflow`、`breakGlass`。`dangerousCommands` 把建议清单和当前环境真正生效的规则分开：`catalog` 始终在，`enforcedHere` / `active` 才是会拦截的部分。`policy explain` 里 kind 为 `catalog` 的行表示命中了建议规则但没有拦截。`--json` 的 `envRules` 和 `equivalence` 是给 Agent 用的。有 `equivalence` 行时，表示某条 confirm/deny 还会挡住等价操作，例如配置了 `docker restart` 时，`docker stop`、`docker start`、`docker kill` 同样要确认。`docker container restart` 与 `docker restart` 相同。`systemctl restart` 和 `apps.sh restart` 同样覆盖 `stop` 和 `start`。只配置了 `docker stop` 时，会连带 `restart` 和 `kill`，不会连带单独的 `start`。

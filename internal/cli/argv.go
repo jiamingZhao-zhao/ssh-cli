@@ -2,6 +2,20 @@ package cli
 
 import "strings"
 
+// cmdSingleQuoteWarning recognizes the shape of a command pasted into cmd.exe
+// with a POSIX or PowerShell single-quote wrapper. It is deliberately advisory:
+// literal quotes in argv must never be stripped or affect policy evaluation.
+func cmdSingleQuoteWarning(goos string, args []string) string {
+	if goos != "windows" || len(args) < 2 {
+		return ""
+	}
+	first, last := args[0], args[len(args)-1]
+	if !strings.HasPrefix(first, "'") || !strings.HasSuffix(last, "'") || len(last) < 2 || !shellSafe(first[1:]) {
+		return ""
+	}
+	return "literal single quotes reached the remote arguments; cmd.exe does not group with single quotes. Use double quotes around a shell command or pass simple words without a wrapper. Arguments were not changed"
+}
+
 // shellCommand is the string a remote login shell will parse once.
 //
 // One argument is a shell script and is sent unchanged, so pipes, redirects

@@ -20,7 +20,7 @@ func TestPlanConfirmationExplainsRule(t *testing.T) {
 	a := &App{Dir: t.TempDir(), Err: io.Discard}
 	const restart = "systemctl restart nginx"
 	_, err := a.plan(cfg, []config.ResolvedHost{h}, a.auditMeta(audit.OpExec, restart, "", ""), func(e guard.Effective) guard.Decision { return guard.Decide(e, restart) })
-	if err == nil || !strings.Contains(err.Error(), `env: matches confirm pattern "systemctl restart"`) {
+	if err == nil || !strings.Contains(err.Error(), `env: matches confirm pattern "systemctl restart"`) || !strings.Contains(err.Error(), "ssh-cli policy show -H fixture --group testing --env test") || !strings.Contains(err.Error(), "remote operation was not started") {
 		t.Fatalf("confirmation reason missing: %v", err)
 	}
 	const script = "bash /data/web/dc/wms.sh restart"
