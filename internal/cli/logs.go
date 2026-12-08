@@ -91,9 +91,9 @@ func logSnapshotCommand(file, unit, container, grep, since, until string, lines 
 }
 
 func (a *App) logsCmd() *cobra.Command {
-	var unit, container, grep, pattern, since, until, offset, timeout string
+	var unit, container, grep, pattern, since, until, offset, timeout, service string
 	var redact, summary bool
-	var lines int
+	var lines, servicePort int
 	cmd := &cobra.Command{Use: "logs [file]", Short: "Read a bounded log snapshot from a file, unit or container", Args: cobra.MaximumNArgs(1),
 		Long: `Read recent lines (default 200, max 5000). Use --grep for a literal
 or --regex for a Go regular expression. --since and --until accept timestamps
@@ -105,16 +105,22 @@ default). Continuation lines inherit the prior timestamp; regex matches lines.
 or auditing any output. Redaction and local filters use direct SSH.
 --summary aggregates Java exceptions in the scanned lines by root cause and
 prints count, first and last time, and the trace id of the newest occurrence.
-Its first line states the requested window, the earliest scanned timestamp,
-and whether the read was truncated. Newest groups come first. For files,
---since still applies only to the last --lines. --summary does not discover
-log files by port or PID.
+Coverage, match count and output truncation are separate lines, so an empty
+exception list is not the same thing as a window the scan did not reach.
+Newest groups come first. For files, --since still applies only inside the
+--lines scan budget.
+--service reads a service registered on the selected hosts (name, listen port,
+known logs). It also finds the listening PID and the log files that process
+has open, and names every registered service that shares a file. One call
+returns process status, log sources, recent exceptions and scan coverage.
+Pass --port when the service is not registered. --service implies --summary.
 .gz files are decompressed and tailed within the timeout. Never follows logs.
 Pipeline exit status alone cannot prove upstream log retrieval succeeded;
 inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.`,
 		Example: `  ssh-cli logs -H app --unit nginx --since 15m --grep error --agent-mode
   ssh-cli logs -H app /var/log/app.log --lines 2000 --since 10m --until 5m --file-offset +08:00 --regex 'ERROR|timeout' --agent-mode
-  ssh-cli logs -H app /var/log/app.log --lines 1600 --since 45m --file-offset +08:00 --summary`,
+  ssh-cli logs -H app /var/log/app.log --lines 1600 --since 45m --file-offset +08:00 --summary
+  ssh-cli logs --env test --service mes --since 45m --file-offset +08:00 --agent-mode`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			file := ""
 			if len(args) > 0 {
@@ -132,8 +138,31 @@ inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.
 			if grep != "" && pattern != "" || len(pattern) > 1024 || len(grep) > 1024 || strings.ContainsAny(grep+pattern, "\x00\r\n") {
 				return exitcode.New(exitcode.Usage, "specify at most one single-line --grep or --regex (at most 1024 bytes)")
 			}
-			if cmd.Flags().Changed("file-offset") && (file == "" || since == "" && until == "") {
-				return exitcode.New(exitcode.Usage, "--file-offset requires a file and --since or --until")
+			if service != "" && (file != "" || unit != "" || container != "") {
+				return exitcode.New(exitcode.Usage, "--service reads the registered or discovered logs; do not also pass a file, --unit, or --container")
+			}
+			if cmd.Flags().Changed("file-offset") && since == "" && until == "" {
+				return exitcode.New(exitcode.Usage, "--file-offset requires --since or --until")
+			}
+			if cmd.Flags().Changed("file-offset") && service == "" && file == "" {
+				return exitcode.New(exitcode.Usage, "--file-offset requires a file or --service")
+			}
+			if service != "" {
+				if a.UseDaemon || a.RequestAuto {
+					return exitcode.New(exitcode.Usage, "service logs require direct SSH; remove --daemon or --auto-daemon")
+				}
+				dur, err := parseTimeout(timeout)
+				if err != nil {
+					return exitcode.New(exitcode.Usage, "%s", err)
+				}
+				if dur == 0 {
+					dur = 15 * time.Second
+				}
+				return a.collectServiceLogs(serviceLogRequest{
+					name: service, port: servicePort, lines: lines,
+					start: start, end: end, offset: offset, grep: grep, pattern: pattern,
+					redact: redact || a.AgentProfile, timeout: dur,
+				})
 			}
 			remoteGrep, remoteSince, remoteUntil := grep, since, until
 			redact = redact || a.AgentProfile
@@ -200,7 +229,9 @@ inspect stderr and transport outcomes as well. Policies and noDataOutflow apply.
 	cmd.Flags().StringVar(&offset, "file-offset", "+00:00", "UTC offset for plain file timestamps without a timezone")
 	cmd.Flags().BoolVar(&redact, "redact", false, "mask common authentication headers (always on in agent mode)")
 	cmd.Flags().BoolVar(&summary, "summary", false, "aggregate Java exceptions by root cause instead of printing stacks")
-	cmd.Flags().IntVar(&lines, "lines", 200, "recent lines to read (1..5000)")
+	cmd.Flags().StringVar(&service, "service", "", "registered service name; also discovers its listen port and open logs")
+	cmd.Flags().IntVar(&servicePort, "port", 0, "listen port used when --service is not registered on a selected host")
+	cmd.Flags().IntVar(&lines, "lines", 200, "scan budget in lines, read from the end of each file (1..5000)")
 	cmd.Flags().StringVar(&timeout, "timeout", "", "whole request budget including connection (default 15s)")
 	return cmd
 }
