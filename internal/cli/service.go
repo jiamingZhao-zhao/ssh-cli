@@ -15,6 +15,7 @@ import (
 
 func (a *App) serviceCmd() *cobra.Command {
 	var timeout string
+	var receipt bool
 	cmd := &cobra.Command{
 		Use:   "service <action> <name>",
 		Short: "Check or change a remote service",
@@ -26,9 +27,14 @@ policy engine as exec, including the service capability (readonly allows
 status) and confirm rules (restart and stop on the standard policy). There
 is no separate supervisor.
 
+With --receipt, a change to one explicit .service unit on one host can be
+followed by a policy-checked state snapshot. The snapshot does not change
+the operation's exit status. No automatic restart, retry, or escalation.
+
 The attempt is appended to the audit log.`,
 		Example: `  ssh-cli service -H main status nginx
-  ssh-cli service -H main restart nginx`,
+  ssh-cli service -H main restart nginx
+  ssh-cli service -H main stop nginx.service --receipt`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := a.rejectYesWithoutTTY(); err != nil {
@@ -46,11 +52,18 @@ The attempt is appended to the audit log.`,
 				dur = 30 * time.Second
 			}
 			action := strings.TrimSpace(args[0])
+			unit := strings.TrimSpace(args[1])
+			if receipt && (action == "status" || !strings.HasSuffix(unit, ".service") || strings.HasSuffix(unit, "@.service")) {
+				return exitcode.New(exitcode.Usage, "--receipt requires a change action and one explicit .service unit (e.g. nginx.service)")
+			}
 			meta := a.auditMeta(audit.OpService, command, "", "")
 			cfg, hosts, err := a.loadSelection()
 			if err != nil {
 				a.auditSelectionError(meta, hosts, err)
 				return err
+			}
+			if receipt && len(hosts) != 1 {
+				return exitcode.New(exitcode.Usage, "--receipt requires exactly one selected host")
 			}
 			plan, err := a.plan(cfg, hosts, meta, func(eff guard.Effective) guard.Decision {
 				return guard.Merge(guard.DecideService(eff, action), guard.Decide(eff, command))
@@ -74,6 +87,7 @@ The attempt is appended to the audit log.`,
 				Stdout     string          `json:"stdout,omitempty"`
 				Stderr     string          `json:"stderr,omitempty"`
 				Error      string          `json:"error,omitempty"`
+				Receipt    *serviceReceipt `json:"receipt,omitempty"`
 			}
 			views := make([]view, 0, len(plan))
 			final := 0
@@ -86,7 +100,7 @@ The attempt is appended to the audit log.`,
 				outputs, runErr := a.runCommands(p, []string{command}, dur, false)
 				v := view{
 					Host: p.host.Alias, Group: p.host.Group, Env: p.host.EnvName,
-					Action: action, Service: strings.TrimSpace(args[1]), Command: command,
+					Action: action, Service: unit, Command: command,
 				}
 				summary := ""
 				if len(outputs) > 0 {
@@ -111,6 +125,13 @@ The attempt is appended to the audit log.`,
 				if err := a.auditHost(meta, p, start, v.ExitCode, runErr, summary); err != nil {
 					return err
 				}
+				if receipt {
+					r := a.collectServiceReceipt(p, unit, outputs, runErr, dur)
+					v.Receipt = &r
+					if !a.JSON {
+						fmt.Fprintln(a.Out, r.String())
+					}
+				}
 				views = append(views, v)
 				final = preferCode(final, v.ExitCode)
 			}
@@ -126,5 +147,6 @@ The attempt is appended to the audit log.`,
 		},
 	}
 	cmd.Flags().StringVar(&timeout, "timeout", "", "command timeout (duration or seconds; default 30s); also bounds SSH connect")
+	cmd.Flags().BoolVar(&receipt, "receipt", false, "show the operation result and a policy-checked state snapshot (one host, explicit .service unit)")
 	return cmd
 }

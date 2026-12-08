@@ -27,6 +27,7 @@ type Server struct {
 	wg         sync.WaitGroup
 	closed     chan struct{}
 	pass       string
+	execResult func(string) (string, string, int)
 	mu         sync.Mutex
 	conns      map[net.Conn]struct{}
 	sessions   atomic.Int64
@@ -63,6 +64,12 @@ func (s *Server) KeepAlives() int64 {
 
 // Start listens and serves until Close.
 func Start(user, pass string, signer ssh.Signer) (*Server, error) {
+	return StartWithExec(user, pass, signer, nil)
+}
+
+// StartWithExec serves fixture output without spawning a shell. A negative
+// exit status simulates a closed channel with no exit-status reply.
+func StartWithExec(user, pass string, signer ssh.Signer, result func(string) (string, string, int)) (*Server, error) {
 	if signer == nil {
 		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
@@ -86,7 +93,7 @@ func Start(user, pass string, signer ssh.Signer) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{Addr: ln.Addr().String(), Signer: signer, User: user, ln: ln, pass: pass, closed: make(chan struct{})}
+	s := &Server{Addr: ln.Addr().String(), Signer: signer, User: user, ln: ln, pass: pass, execResult: result, closed: make(chan struct{})}
 	s.wg.Add(1)
 	go s.accept(cfg)
 	return s, nil
@@ -234,6 +241,15 @@ func (s *Server) session(channel ssh.Channel, requests <-chan *ssh.Request) {
 			}
 			s.sessions.Add(1)
 			_ = req.Reply(true, nil)
+			if s.execResult != nil {
+				stdout, stderr, code := s.execResult(msg.Command)
+				_, _ = io.WriteString(channel, stdout)
+				_, _ = io.WriteString(channel.Stderr(), stderr)
+				if code >= 0 {
+					_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(code)}))
+				}
+				return
+			}
 			cmd := exec.Command("sh", "-c", msg.Command)
 			cmd.Stdin = channel
 			cmd.Stdout = channel
