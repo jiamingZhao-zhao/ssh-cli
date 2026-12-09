@@ -219,11 +219,29 @@ func expandProtected(sf *sftp.Client, home string, configured []string) []string
 	return out
 }
 
+// sftpLinkPath puts Windows drive paths in the slash-prefixed SFTP form.
+func sftpLinkPath(p string) string {
+	p = strings.ReplaceAll(p, "\\", "/")
+	if len(p) >= 3 && isDriveLetter(p[0]) && p[1] == ':' && p[2] == '/' {
+		return "/" + p
+	}
+	return p
+}
+
+func sftpLinkRoot(abs string) (root, rest string) {
+	volume := strings.TrimPrefix(abs, "/")
+	if len(volume) >= 2 && isDriveLetter(volume[0]) && volume[1] == ':' &&
+		(len(volume) == 2 || volume[2] == '/') {
+		return "/" + volume[:2] + "/", strings.TrimPrefix(volume[2:], "/")
+	}
+	return "/", strings.Trim(abs, "/")
+}
+
 // followRemote resolves directory and final-component symlinks over SFTP.
 // A missing tail is kept lexically so a path that does not exist yet still
 // has a stable absolute form. Loops return an error.
 func followRemote(sf *sftp.Client, abs string) (string, error) {
-	abs = path.Clean(strings.ReplaceAll(abs, "\\", "/"))
+	abs = path.Clean(sftpLinkPath(abs))
 	if !strings.HasPrefix(abs, "/") {
 		return "", fmt.Errorf("path is not absolute")
 	}
@@ -239,8 +257,8 @@ func followRemoteFrom(sf *sftp.Client, abs string, seen map[string]int) (string,
 	if abs == "/" {
 		return "/", nil
 	}
-	cur := "/"
-	parts := strings.Split(strings.Trim(abs, "/"), "/")
+	cur, rest := sftpLinkRoot(abs)
+	parts := strings.Split(rest, "/")
 	for i, part := range parts {
 		if part == "" || part == "." || part == ".." {
 			continue
@@ -256,7 +274,7 @@ func followRemoteFrom(sf *sftp.Client, abs string, seen map[string]int) (string,
 			if err != nil {
 				return "", err
 			}
-			target = path.Clean(strings.ReplaceAll(target, "\\", "/"))
+			target = path.Clean(sftpLinkPath(target))
 			if !strings.HasPrefix(target, "/") {
 				target = path.Clean(path.Join(cur, target))
 			}

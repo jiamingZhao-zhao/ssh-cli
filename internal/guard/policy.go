@@ -842,6 +842,14 @@ func cleanPolicyPath(p string) string {
 	if p == "" || p == "." {
 		return ""
 	}
+	// Drive-qualified SFTP paths may carry a leading slash. Match these
+	// consistently without making ordinary POSIX names case-insensitive.
+	drive := strings.TrimPrefix(p, "/")
+	if len(drive) >= 3 && drive[1] == ':' && drive[2] == '/' &&
+		(drive[0] >= 'A' && drive[0] <= 'Z' || drive[0] >= 'a' && drive[0] <= 'z') {
+		// Keep the volume root intact even when cleaning dot segments.
+		return strings.TrimSuffix("/"+strings.ToLower(drive[:2]+path.Clean(drive[2:])), "/")
+	}
 	return path.Clean(p)
 }
 

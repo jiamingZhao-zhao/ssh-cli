@@ -148,5 +148,6 @@ The attempt is appended to the audit log.`,
 	}
 	cmd.Flags().StringVar(&timeout, "timeout", "", "command timeout (duration or seconds; default 30s); also bounds SSH connect")
 	cmd.Flags().BoolVar(&receipt, "receipt", false, "show the operation result and a policy-checked state snapshot (one host, explicit .service unit)")
+	cmd.AddCommand(a.serviceDiagnoseCmd())
 	return cmd
 }

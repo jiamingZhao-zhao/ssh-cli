@@ -173,7 +173,7 @@ import ssh-ops reads a local YAML or JSON inventory. The localhost UI edits the 
 			if a.MaxLineBytes < 0 || a.MaxOutputBytes < 0 {
 				return exitcode.New(exitcode.Usage, "output limits must be non-negative")
 			}
-			boundedRead := cmd.Name() == "exec" || cmd.Name() == "status" || cmd.Name() == "check" || cmd.Name() == "logs" || cmd.Name() == "service" || cmd.Name() == "ls" || cmd.Name() == "history" || cmd.Name() == "keys"
+			boundedRead := cmd.Name() == "exec" || cmd.Name() == "status" || cmd.Name() == "check" || cmd.Name() == "logs" || cmd.Name() == "service" || cmd.Name() == "diagnose" || cmd.Name() == "ls" || cmd.Name() == "history" || cmd.Name() == "keys"
 			if a.JSON && boundedRead {
 				if !cmd.Flags().Changed("max-line-bytes") {
 					a.MaxLineBytes = 512
@@ -203,7 +203,7 @@ import ssh-ops reads a local YAML or JSON inventory. The localhost UI edits the 
 			}
 			a.Dir = dir
 			switch cmd.Name() {
-			case "exec", "status", "check", "logs", "upload", "download", "relay", "service", "keys", "run":
+			case "exec", "status", "check", "logs", "upload", "download", "relay", "service", "diagnose", "keys", "run":
 				if err := audit.Preflight(dir, audit.SourceCLI, cmd.CommandPath()); err != nil {
 					return exitcode.New(exitcode.Denied, "audit unavailable; operation not started: %s", err.Error())
 				}

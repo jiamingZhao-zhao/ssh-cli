@@ -737,3 +737,17 @@ func hasKind(d Decision, kind string) bool {
 	}
 	return false
 }
+
+func TestFileChangeDrivePathPolicy(t *testing.T) {
+	eff := Effective{Upload: true, Protected: []string{"C:/work/private"}}
+	if d := DecideFileChange(eff, "rename", []string{"/c:/WORK/private/settings.txt"}, nil); !d.Allowed || !d.NeedsConfirm {
+		t.Fatal("equivalent drive path needs confirmation")
+	}
+	if d := DecideFileChange(eff, "rename", []string{"D:/work/private/settings.txt"}, nil); !d.Allowed || d.NeedsConfirm {
+		t.Fatal("different drive should not match")
+	}
+	eff.Protected = []string{"/work/Private"}
+	if d := DecideFileChange(eff, "rename", []string{"/work/private/settings.txt"}, nil); !d.Allowed || d.NeedsConfirm {
+		t.Fatal("POSIX path case must remain significant")
+	}
+}
