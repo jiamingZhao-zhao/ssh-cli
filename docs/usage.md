@@ -228,6 +228,16 @@ ssh-cli service -H main --env preprod stop nginx.service --receipt
 
 例如，`Operation: remote exit code 1` 和 `Service state: LoadState=loaded ActiveState=failed SubState=failed MainPID=0` 可以同时出现：命令返回 1，systemd 仍把单元标记为失败，同时没有跟踪的主进程。回执是即时状态快照，不代表健康检查，也不证明结果由这次操作造成。脚本仍按原退出码判断；加 `--json` 时用 `results[].receipt` 分开读取操作结果与状态。
 
+### 单服务只读诊断
+
+```bash
+ssh-cli service diagnose -H demo-host --env preprod gateway --file-offset +08:00
+```
+
+一次只选一台主机。服务名取自 `host service set`，未登记也可查 systemd；默认用 `<name>.service`，单元名不同可传 `--unit`。分别查看 systemd 状态和主 PID、登记的 TCP 端口是否在远端监听，以及登记日志最近 15 分钟的最新异常摘要。端口监听不证明归属或应用健康。没有登记的端口或文件显示 `not_configured`，不探猜进程或日志路径。
+
+每个探针独立经过策略和审计；需要确认的查询不会自动放行。日志每文件最多读取末尾 500 行，按时间过滤、仅输出脱敏的摘要。没时区的日志时间默认按 UTC，可用 `--file-offset` 指定。共享文件沿用日志摘要的服务名归类规则，只显示归类到该服务的异常，不把归类当作来源证明。日志缺少时间、读取不全或结果截断时显示 `partial`，不把未找到异常当作健康。使用 `--json` 分别读取 `systemd`、`port`、`logs`；查询失败或被拒时仍返回已取得的证据并以非零退出。正常退出不等于服务健康，也不代表存在完整的日志证据。不会启停服务或更改配置。
+
 ## 远程目录与 shell 历史
 
 `ls` 和 `history` 用和 `exec` 一样的主机选择与策略。成功、失败和被拒绝都写入审计。命令行的 `source` 为 `cli`，本机页面为 `ui`。请求体里自报 `source=ui` 不能跳过策略。页面只在监听回环时可以不逐条套用历史命令的文本策略；`noDataOutflow` 仍会抑制正文，确认短语仍是 `outflow`。列目录在 `noDataOutflow` 下直接拒绝。

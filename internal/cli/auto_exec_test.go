@@ -110,12 +110,15 @@ func TestReuseDaemonStopAndCapability(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- a.serveDaemonWithIdle(ctx, 0) }()
-	sock, _ := daemonPaths(dir)
+	sock, tokenPath := daemonPaths(dir)
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		if c, err := net.DialTimeout("unix", sock, 50*time.Millisecond); err == nil {
-			c.Close()
-			break
+		// The listener can appear before the daemon atomically writes its token.
+		if _, err := os.Stat(tokenPath); err == nil {
+			if c, err := net.DialTimeout("unix", sock, 50*time.Millisecond); err == nil {
+				_ = c.Close()
+				break
+			}
 		}
 		select {
 		case err := <-done:
