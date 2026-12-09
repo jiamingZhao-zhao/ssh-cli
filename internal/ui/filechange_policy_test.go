@@ -90,10 +90,9 @@ func TestProtectedRenameAndParentDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rel, err := filepath.Rel(home, protected)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A Windows runner may store its temporary fixtures on another drive.
+	// The absolute-path and parent protection checks still run in that case.
+	rel, relErr := filepath.Rel(home, protected)
 
 	paths := []string{filepath.ToSlash(protected), filepath.ToSlash(child)}
 	raw, err := json.Marshal(map[string]any{"name": "sandbox", "protectedPaths": paths})
@@ -137,9 +136,15 @@ func TestProtectedRenameAndParentDelete(t *testing.T) {
 	if _, err := os.Stat(child); err != nil {
 		t.Fatalf("parent delete removed the protected child: %v", err)
 	}
-	expectConfirm("rename", filepath.ToSlash(rel), "renamed-rel.txt")
-	if _, err := os.Stat(protected); err != nil {
-		t.Fatalf("relative rename removed the protected file: %v", err)
+	if relErr == nil {
+		expectConfirm("rename", filepath.ToSlash(rel), "renamed-rel.txt")
+		if _, err := os.Stat(protected); err != nil {
+			t.Fatalf("relative rename removed the protected file: %v", err)
+		}
+	} else if filepath.VolumeName(home) != "" && !strings.EqualFold(filepath.VolumeName(home), filepath.VolumeName(protected)) {
+		t.Log("relative path check is inapplicable across Windows drives")
+	} else {
+		t.Fatal(relErr)
 	}
 	if linkOK {
 		expectConfirm("rename", link, "renamed-link.txt")
