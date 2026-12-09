@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/testfs"
 )
 
 func TestRoundTripAndAtomicWrite(t *testing.T) {
@@ -42,13 +44,7 @@ func TestRoundTripAndAtomicWrite(t *testing.T) {
 	if err := Save(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(filepath.Join(dir, FileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode = %o, want 600", info.Mode().Perm())
-	}
+	testfs.AssertPrivateFile(t, filepath.Join(dir, FileName))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)

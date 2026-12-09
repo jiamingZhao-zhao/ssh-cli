@@ -212,6 +212,15 @@ func TestWorkspaceChrome(t *testing.T) {
 	}
 }
 
+func workspacePathFixture(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := json.Marshal(map[string]string{"alias": "box", "path": path, "source": "cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 func TestWorkspaceListHistoryMetrics(t *testing.T) {
 	srv, err := sshtest.Start("tester", "ui-secret", nil)
 	if err != nil {
@@ -257,11 +266,11 @@ func TestWorkspaceListHistoryMetrics(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(listDir, "note.txt"), []byte("hi"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rr := post("/api/files/list", `{"alias":"box","path":"`+listDir+`","source":"cli"}`)
+	rr := post("/api/files/list", workspacePathFixture(t, listDir))
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "note.txt") {
 		t.Fatalf("list %d %s", rr.Code, rr.Body.String())
 	}
-	miss := post("/api/files/list", `{"alias":"box","path":"`+filepath.Join(listDir, "nope")+`"}`)
+	miss := post("/api/files/list", workspacePathFixture(t, filepath.Join(listDir, "nope")))
 	if miss.Code == 200 {
 		t.Fatalf("missing list %s", miss.Body.String())
 	}

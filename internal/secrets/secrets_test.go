@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"golang.org/x/crypto/chacha20poly1305"
+
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/testfs"
 )
 
 type fakeRing struct {
@@ -71,13 +73,7 @@ func TestEncryptRoundTripHidesPlaintext(t *testing.T) {
 	if err != nil || got != secret {
 		t.Fatalf("got %q err %v", got, err)
 	}
-	info, err := os.Stat(filepath.Join(dir, fileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %o", info.Mode().Perm())
-	}
+	testfs.AssertPrivateFile(t, filepath.Join(dir, fileName))
 
 	// A different key cannot decrypt, and the error must not echo the secret.
 	other := make([]byte, chacha20poly1305.KeySize)
@@ -146,13 +142,7 @@ func TestFileFallbackWarnsAndIsPrivate(t *testing.T) {
 	if !strings.Contains(warn.String(), "mode 0600") {
 		t.Fatalf("warning = %q", warn.String())
 	}
-	info, err := os.Stat(filepath.Join(dir, keyFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("key mode %o", info.Mode().Perm())
-	}
+	testfs.AssertPrivateFile(t, filepath.Join(dir, keyFileName))
 	if err := st.Save(); err != nil {
 		t.Fatal(err)
 	}

@@ -90,7 +90,11 @@ func TestForgedBrowserCannotSkipWritePolicy(t *testing.T) {
 	if err := os.WriteFile(keep, []byte("keep-me"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	removed := forge("/api/files/change", `{"alias":"locked","op":"remove","path":"`+keep+`","source":"ui"}`, "application/json")
+	removeBody, err := json.Marshal(map[string]string{"alias": "locked", "op": "remove", "path": keep, "source": "ui"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := forge("/api/files/change", string(removeBody), "application/json")
 	if removed.Code != http.StatusForbidden {
 		t.Fatalf("forged remove %d %s", removed.Code, removed.Body.String())
 	}
@@ -149,7 +153,11 @@ func TestForgedBrowserCannotSkipWritePolicy(t *testing.T) {
 	}
 
 	parent := t.TempDir()
-	made := forge("/api/files/change", `{"alias":"box","op":"mkdir","path":"`+parent+`","name":"made"}`, "application/json")
+	makeBody, err := json.Marshal(map[string]string{"alias": "box", "op": "mkdir", "path": parent, "name": "made"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := forge("/api/files/change", string(makeBody), "application/json")
 	if made.Code != 200 {
 		t.Fatalf("dev mkdir %d %s", made.Code, made.Body.String())
 	}

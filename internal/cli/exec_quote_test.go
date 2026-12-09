@@ -93,7 +93,7 @@ func TestExecArgvPolicyShowAndUploadMeta(t *testing.T) {
 
 	a := filepath.Join(dir, "dir-a")
 	b := filepath.Join(dir, "dir-b")
-	code, out, errb := run("exec", "-H", "box", "--", "sh", "-c", "mkdir -p "+a+" "+b)
+	code, out, errb := run("exec", "-H", "box", "--", "sh", "-c", shellCommand([]string{"mkdir", "-p", filepath.ToSlash(a), filepath.ToSlash(b)}))
 	if code != 0 {
 		t.Fatalf("mkdir %d\n%s\n%s", code, out, errb)
 	}

@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/sshtest"
 )
@@ -16,7 +16,27 @@ func TestExecParallelMatchesBatchLimits(t *testing.T) {
 	ttyCheck = func() bool { return false }
 	t.Cleanup(func() { ttyCheck = defaultTTY })
 
-	srv, err := sshtest.Start("tester", "s3cret-par", nil)
+	const batchCommand = "printf parallel-fixture"
+	var entered atomic.Int32
+	both := make(chan struct{})
+	srv, err := sshtest.StartWithExec("tester", "s3cret-par", nil, func(command string) (string, string, int) {
+		switch command {
+		case batchCommand:
+			if entered.Add(1) == 2 {
+				close(both)
+			}
+			select {
+			case <-both:
+				return "parallel-fixture", "", 0
+			case <-time.After(4 * time.Second):
+				return "", "parallel fixture timed out waiting for the second host", 1
+			}
+		case "echo par-ok":
+			return "par-ok\n", "", 0
+		default:
+			return "", "unexpected fixture command", 127
+		}
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,31 +80,9 @@ func TestExecParallelMatchesBatchLimits(t *testing.T) {
 		t.Fatalf("parallel 5: %d %s", code, errb)
 	}
 
-	marker := filepath.Join(dir, "order.txt")
-	script := fmt.Sprintf("echo start >> %s; sleep 0.6; echo end >> %s", marker, marker)
-	code, out, errb := run("exec", "-H", "a", "-H", "b", "--parallel", "2", "--", script)
-	if code != 0 {
-		t.Fatalf("parallel exec: %d\n%s\n%s", code, out, errb)
-	}
-	if !strings.Contains(out, "start") && !strings.Contains(errb, "a") {
-		t.Fatalf("missing host output\n%s\n%s", out, errb)
-	}
-	raw, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatal(err)
-	}
-	order := string(raw)
-	starts := strings.Count(order, "start")
-	if starts != 2 || strings.Count(order, "end") != 2 {
-		t.Fatalf("order log: %q", order)
-	}
-	if strings.Index(order, "start") == strings.LastIndex(order, "start") {
-		t.Fatal("expected two start lines")
-	}
-	secondStart := strings.LastIndex(order, "start")
-	firstEnd := strings.Index(order, "end")
-	if firstEnd >= 0 && firstEnd < secondStart {
-		t.Fatalf("hosts ran one after another:\n%s", order)
+	code, out, errb := run("exec", "-H", "a", "-H", "b", "--parallel", "2", "--", batchCommand)
+	if code != 0 || entered.Load() != 2 || strings.Count(out, "parallel-fixture") != 2 {
+		t.Fatalf("both hosts must overlap: code=%d calls=%d\n%s\n%s", code, entered.Load(), out, errb)
 	}
 
 	code, out, errb = run("--json", "exec", "-H", "a", "-H", "b", "--parallel", "2", "--", "echo", "par-ok")
