@@ -40,6 +40,15 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.27"
+      - name: full Windows Go suite
+        shell: pwsh
+        run: |
+          $shDir = Join-Path $env:ProgramFiles 'Git\usr\bin'
+          if (-not (Test-Path (Join-Path $shDir 'sh.exe'))) {
+            throw 'Git for Windows POSIX fixture shell is unavailable'
+          }
+          $env:Path = "$shDir;$env:Path"
+          go test ./... -count=1 -timeout 5m
       - name: native folder and Unicode path tests
         shell: bash
         run: go test ./internal/ui -run 'Test(ProtectedRenameAndParentDelete|CleanPickedDir|RevealTarget|RevealDownloadAPI|PickDownloadDirAPI|WindowsPickerUTF8|WorkspaceChrome|ExecFailureStatus|OperationDedupAndIsolation|InterruptedOperationIsUnknownAndNotReplayed|TerminalDialFailureWritesReason|TerminalTabAliasIsNotNestedButton|OperationResultBudgetRetainsReplayProtection|CanceledOperationCannotReplayCompletedLookingPayload|AuditFailureDoesNotChangeRemoteResult|AuditFailureSurvivesStreamingAndPoolClose|TerminalOutputWindow|TerminalOutputBackpressure|TerminalOutputExitDrains|TransferFailureRequiresVerification)$' -count=1

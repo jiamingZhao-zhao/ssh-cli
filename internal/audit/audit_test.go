@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -52,14 +53,21 @@ func TestAppendScrubListShowAndMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	if !fi.Mode().IsRegular() {
+		t.Fatalf("audit path is not a regular file: %v", fi.Mode())
+	}
+	// Audit files inherit the Windows ACL; Unix mode bits are not an ACL.
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode %o", fi.Mode().Perm())
 	}
 	di, err := os.Stat(filepath.Join(dir, DirName))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if di.Mode().Perm() != 0o700 {
+	if !di.IsDir() {
+		t.Fatalf("audit path is not a directory: %v", di.Mode())
+	}
+	if runtime.GOOS != "windows" && di.Mode().Perm() != 0o700 {
 		t.Fatalf("dir mode %o", di.Mode().Perm())
 	}
 

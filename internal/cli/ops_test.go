@@ -73,7 +73,41 @@ func TestImportHelpAndRoundTrip(t *testing.T) {
 func TestStatusServiceAndKeys(t *testing.T) {
 	ttyCheck = func() bool { return false }
 	t.Cleanup(func() { ttyCheck = defaultTTY })
-	srv, err := sshtest.Start("tester", "s3cret-ops", nil)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))) + " laptop\n"
+	// Status probes describe a remote Linux host, not the machine running Go.
+	srv, err := sshtest.StartWithExec("tester", "s3cret-ops", nil, func(command string) (string, string, int) {
+		switch command {
+		case "cat /etc/hostname":
+			return "fixture-host\n", "", 0
+		case "uptime":
+			return "up 1 day\n", "", 0
+		case "cat /proc/loadavg":
+			return "0.10 0.20 0.30 1/10 100\n", "", 0
+		case "free -b":
+			return "total used free\nMem: 4096 1024 3072\n", "", 0
+		case "df -P":
+			return "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/fixture 128 32 96 25% /\n", "", 0
+		case "ss -lnt":
+			return "", "", 0
+		case "systemctl status nginx":
+			return "active (running)\n", "", 0
+		case "ls -l --time-style=long-iso -- .ssh/authorized_keys":
+			return "-rw------- 1 tester tester 100 2026-01-01 00:00 .ssh/authorized_keys\n", "", 0
+		case "cat -- .ssh/authorized_keys":
+			return pub, "", 0
+		default:
+			t.Errorf("unexpected fixture command: %q", command)
+			return "", "", 127
+		}
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,27 +187,14 @@ func TestStatusServiceAndKeys(t *testing.T) {
 	}
 
 	code, _, errb = run("service", "-H", "box", "status", "nginx")
-	if code == 253 {
-		t.Fatalf("dev service status denied: %s", errb)
+	if code != 0 {
+		t.Fatalf("dev service status %d: %s", code, errb)
 	}
 	if !strings.Contains(readAuditDir(t, dir), `"op":"service"`) {
 		t.Fatal("service was not audited")
 	}
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))) + " laptop\n"
-	keyPath := filepath.Join(dir, "authorized_keys")
-	if err := os.WriteFile(keyPath, []byte(pub), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	code, out, errb = run("keys", "-H", "box", "--path", keyPath, "--json")
+	code, out, errb = run("keys", "-H", "box", "--json")
 	if code != 0 {
 		t.Fatalf("keys %d\n%s\n%s", code, out, errb)
 	}
