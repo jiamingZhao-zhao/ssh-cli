@@ -4,44 +4,52 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ssh-cli</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%228%22%20fill%3D%22%23345edb%22%2F%3E%3Cpath%20d%3D%22m8%209%207%207-7%207m9%200h7%22%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%222.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E">
   <link rel="stylesheet" href="/tabler.min.css">
   <link rel="stylesheet" href="/litepicker.css">
   <link rel="stylesheet" href="/xterm.css">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/workbench.css">
 </head>
 <body>
-  <div class="page" x-data="sshui" x-cloak :class="{ 'is-terminal': is('terminal') }">
+  <div class="page" x-data="sshui" x-effect="updateQuickResults()" x-cloak :class="{ 'is-terminal': is('terminal') }">
     <aside class="navbar navbar-vertical navbar-expand-lg" :class="{ 'navbar-folded': navCollapsed }">
       <div class="container-fluid">
-        <button class="navbar-toggler" type="button" @click="navOpen = !navOpen" aria-label="打开导航">
+        <button class="navbar-toggler" type="button" @click="navOpen = !navOpen" aria-label="打开导航" :aria-expanded="navOpen">
           <span class="navbar-toggler-icon"></span>
         </button>
         <div class="nav-brand-row">
           <h1 class="navbar-brand">
-            <a href="#home" @click.prevent="show('home')">ssh-cli</a>
+            <a href="#home" @click.prevent="show('home')" aria-label="ssh-cli 概览"><span class="brand-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 6 6-6 6m8 0h6"/></svg></span><span class="brand-name">ssh-cli</span></a>
           </h1>
           <button class="nav-fold" type="button" @click="toggleNav()" :title="navCollapsed ? '展开菜单' : '收起菜单'" :aria-label="navCollapsed ? '展开菜单' : '收起菜单'" :aria-expanded="(!navCollapsed).toString()">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path x-show="!navCollapsed" d="M15 6l-6 6 6 6"/><path x-show="navCollapsed" d="M9 6l6 6-6 6"/></svg>
           </button>
         </div>
         <div class="collapse navbar-collapse" :class="{ show: navOpen }">
-          <p class="nav-intro text-secondary small px-3">本地配置与审计。不启动这个页面时，命令行照常工作。</p>
           <ul class="navbar-nav">
+            <li class="nav-section" aria-hidden="true">工作区</li>
             <li class="nav-item"><a class="nav-link" href="#home" title="概览" data-view="home" :class="{ active: is('home') }" @click.prevent="show('home')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span class="nav-link-title">概览</span></a></li>
             <li class="nav-item"><a class="nav-link" href="#terminal" title="终端" data-view="terminal" :class="{ active: is('terminal') }" @click.prevent="show('terminal')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg></span><span class="nav-link-title">终端</span><span class="badge bg-blue-lt ms-auto" x-text="termTabs.length"></span></a></li>
-            <li class="nav-item"><a class="nav-link" href="#hosts" title="主机" data-view="hosts" :class="{ active: is('hosts') }" @click.prevent="show('hosts')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><span class="nav-link-title">主机</span><span class="badge bg-blue-lt ms-auto" x-text="catalog.hosts.length"></span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#monitor" title="多机监控" data-view="monitor" :class="{ active: is('monitor') }" @click.prevent="show('monitor')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span><span class="nav-link-title">多机监控</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#diagnose" title="服务诊断" data-view="diagnose" :class="{ active: is('diagnose') }" @click.prevent="show('diagnose')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.5M7 16.5h.5"/></svg></span><span class="nav-link-title">服务诊断</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#commands" title="常用命令" data-view="commands" :class="{ active: is('commands') }" @click.prevent="show('commands')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 3 6 6.5 1-4.7 4.5 1.1 6.5-5.9-3-5.9 3 1.1-6.5L2.5 10 9 9z"/></svg></span><span class="nav-link-title">常用命令</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#investigations" title="Agent 排查" data-view="investigations" :class="{ active: is('investigations') }" @click.prevent="show('investigations')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 11h8m-8 5h5"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></span><span class="nav-link-title">Agent 排查</span></a></li>
+            <li class="nav-section" aria-hidden="true">资源管理</li>
+            <li class="nav-item"><a class="nav-link" href="#hosts" title="主机" data-view="hosts" :class="{ active: is('hosts') || is('host') }" @click.prevent="show('hosts')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><span class="nav-link-title">主机</span><span class="badge bg-blue-lt ms-auto" x-text="catalog.hosts.length"></span></a></li>
             <li class="nav-item"><a class="nav-link" href="#groups" title="分组" data-view="groups" :class="{ active: is('groups') }" @click.prevent="show('groups')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3z"/><path d="M3 19c.4-2.4 2.4-4 5-4s4.6 1.6 5 4M13 15.2c1.8-.2 3.6.8 4.6 2.8"/></svg></span><span class="nav-link-title">分组</span><span class="badge bg-blue-lt ms-auto" x-text="catalog.groups.length"></span></a></li>
             <li class="nav-item"><a class="nav-link" href="#tags" title="标签" data-view="tags" :class="{ active: is('tags') }" @click.prevent="show('tags')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12V5h7l9 9-7 7z"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor" stroke="none"/></svg></span><span class="nav-link-title">标签</span><span class="badge bg-blue-lt ms-auto" x-text="taggedCount()"></span></a></li>
             <li class="nav-item"><a class="nav-link" href="#envs" title="环境" data-view="envs" :class="{ active: is('envs') }" @click.prevent="show('envs')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5M3 17l9 5 9-5"/></svg></span><span class="nav-link-title">环境</span><span class="badge bg-blue-lt ms-auto" x-text="catalog.envs.length"></span></a></li>
+            <li class="nav-section" aria-hidden="true">安全与运维</li>
             <li class="nav-item"><a class="nav-link" href="#policy" title="危险命令" data-view="policy" :class="{ active: is('policy') }" @click.prevent="show('policy')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.4 7.8-8 9-4.6-1.2-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="nav-link-title">危险命令</span><span class="badge bg-blue-lt ms-auto" x-text="catalog.policies.length"></span></a></li>
-            <li class="nav-item"><a class="nav-link" href="#audit" title="审计" data-view="audit" :class="{ active: is('audit') }" @click.prevent="show('audit')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h7l3 3v13H6V4h2z"/><path d="M9 11h6M9 15h6M9 19h4"/></svg></span><span class="nav-link-title">审计</span><span class="badge bg-blue-lt ms-auto" x-text="dashEntries()"></span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#audit" title="审计" data-view="audit" :class="{ active: is('audit') }" @click.prevent="show('audit')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h7l3 3v13H6V4h2z"/><path d="M9 11h6M9 15h6M9 19h4"/></svg></span><span class="nav-link-title">审计</span><span class="badge bg-blue-lt ms-auto" x-show="dash.auditCli != null" title="CLI 审计记录" x-text="dashEntries()"></span></a></li>
             <li class="nav-item"><a class="nav-link" href="#relay" title="跨机拷贝" data-view="relay" :class="{ active: is('relay') }" @click.prevent="show('relay')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h11l-3-3M17 16H6l3 3"/><path d="M18 8v3M6 16v-3"/></svg></span><span class="nav-link-title">跨机拷贝</span></a></li>
             <li class="nav-item"><a class="nav-link" href="#bundle" title="运维" data-view="bundle" :class="{ active: is('bundle') }" @click.prevent="show('bundle')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v10l-8 4-8-4V7z"/><path d="M12 11V3M12 11l8-4M12 11L4 7"/></svg></span><span class="nav-link-title">运维</span></a></li>
             <li class="nav-item"><a class="nav-link" href="#settings" title="设置" data-view="settings" :class="{ active: is('settings') }" @click.prevent="show('settings')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M18.4 5.6L16.9 7.1M7.1 16.9l-1.5 1.5"/></svg></span><span class="nav-link-title">设置</span></a></li>
           </ul>
-          <div class="nav-tools mt-auto px-3 pb-3 d-flex gap-2">
-            <button class="btn btn-outline-secondary w-100" type="button" @click="toggleTheme()" :title="themeLabel()" x-text="themeLabel()"></button>
-            <button class="btn btn-outline-secondary w-100" type="button" @click="toggleDensity()" :title="densityLabel()" x-text="densityLabel()"></button>
+          <div class="nav-tools mt-auto">
+            <button class="btn btn-outline-secondary w-100" type="button" @click="toggleTheme()" :title="themeLabel()" :aria-label="themeLabel()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 3 9 9 0 1 0 20 14Z"/></svg><span x-text="themeLabel()"></span></button>
+            <button class="btn btn-outline-secondary w-100" type="button" @click="toggleDensity()" :title="densityLabel()" :aria-label="densityLabel()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span x-text="densityLabel()"></span></button>
           </div>
         </div>
       </div>
@@ -49,9 +57,13 @@
     <div class="page-wrapper">
       <div class="page-header d-print-none" x-show="!is('terminal')">
         <div class="container-xl">
-          <div class="row g-2 align-items-center">
-            <div class="col">
-              <h2 class="page-title" x-text="pageTitle()"></h2>
+          <div class="workbench-heading">
+            <h2 class="page-title" x-text="pageTitle()"></h2>
+            <div class="heading-tools" x-show="is('home')">
+              <button class="signature" type="button" :aria-label="signatureLabel()" @click="show('bundle')" x-show="dash.hmac && dash.hmac.status" :class="{ 'is-valid': dash.hmac && dash.hmac.status === 'ok' }" :title="hmacText()">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6q0 6 8 9 8-3 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span x-text="signatureLabel()"></span>
+              </button>
+              <button type="button" class="btn btn-primary" @click="startHostSetup()" :disabled="catalogLoading || !!errors.hosts" x-show="catalog.hosts.length"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>添加主机</button>
             </div>
           </div>
         </div>
@@ -63,93 +75,396 @@
         </div>
         <div class="container-xl">
 
-          <div x-show="is('home')" data-view="home">
-            <div class="alert alert-danger" role="alert" x-show="errors.home" x-text="errors.home"></div>
-            <div class="row row-deck row-cards mb-3">
-              <div class="col-sm-6 col-lg-3">
-                <div class="card"><div class="card-body text-center"><div class="subheader">主机</div><div class="h1 mb-2" x-text="dash.hosts || 0"></div><button class="btn btn-outline-primary btn-sm" type="button" @click="show('hosts')">打开主机列表</button></div></div>
+          <div x-show="is('monitor')" data-view="monitor" class="tool-layout">
+            <section class="card tool-side">
+              <div class="panel-title"><h3>监控目标 <small x-text="monitor.targets.length + ' / 16'"></small></h3>
+                <button type="button" class="plain-link" :disabled="monitor.busy" @click="clearMonitor()">清空</button>
               </div>
-              <div class="col-sm-6 col-lg-3">
-                <div class="card"><div class="card-body text-center"><div class="subheader">分组</div><div class="h1 mb-2" x-text="dash.groups || 0"></div><button class="btn btn-outline-primary btn-sm" type="button" @click="show('groups')">打开分组</button></div></div>
+              <div class="tool-search"><input class="form-control" type="search" x-model="monitor.query" placeholder="按主机、分组或环境查找" aria-label="查找监控目标"></div>
+              <div class="tool-choices">
+                <template x-for="h in monitorChoices()" :key="h.alias">
+                  <label class="target-row">
+                    <input type="checkbox" class="form-check-input" :checked="monitor.targets.includes(h.alias)" :disabled="monitor.busy || (monitor.targets.length >= 16 && !monitor.targets.includes(h.alias))" @change="toggleMonitor(h.alias)">
+                    <span class="line-pair"><strong x-text="h.alias"></strong><small x-text="h.host"></small></span>
+                    <span class="env-label" :data-env="h.env" x-text="h.env"></span>
+                  </label>
+                </template>
+                <p class="tool-note" x-show="!monitorChoices().length">没有匹配的主机</p>
               </div>
-              <div class="col-sm-6 col-lg-3">
-                <div class="card"><div class="card-body text-center">
-                  <div class="subheader">会话</div>
-                  <button class="dash-count h1 mb-2" type="button" @click="openLiveTerminal()" x-text="liveCount()" :title="liveCount() ? '打开在线会话的终端' : '打开终端'"></button>
-                  <div class="dash-live" x-show="liveSessions().length">
-                    <template x-for="item in liveSessions()" :key="'live-' + item.alias">
-                      <button class="btn btn-outline-primary btn-sm" type="button" @click="focusTerminal(item.alias)" x-text="item.alias" :title="'打开 ' + item.alias + ' 的终端'"></button>
+            </section>
+            <div class="tool-content">
+              <section class="card tool-toolbar">
+                <div><h3>资源快照</h3><small>仅采集所选主机，磁盘显示占用率最高的挂载点。</small></div>
+                <label class="form-check form-switch m-0"><input type="checkbox" class="form-check-input" :checked="monitor.auto" :disabled="!monitor.targets.length" @change="setMonitorAuto($event.target.checked)">每 30 秒刷新</label>
+                <button type="button" class="btn btn-primary" :disabled="!monitor.targets.length" @click="monitor.busy ? stopMonitor() : refreshMonitor()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7m1-13v6h-6"/></svg><span x-text="monitor.busy ? '停止采集' : '读取快照'"></span></button>
+              </section>
+              <section class="card panel-empty" x-show="!monitor.rows.length">
+                <span class="summary-icon icon-term"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span>
+                <strong>选择主机，查看实时资源占用</strong>
+                <p>可从主机清单带入已勾选的主机。切换页面或隐藏窗口后停止采集。</p>
+                <button class="plain-link" type="button" @click="show('hosts')">前往主机清单 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+              </section>
+              <div class="snapshot-grid">
+                <template x-for="row in monitor.rows" :key="row.alias">
+                  <article class="card snapshot">
+                    <div class="tool-row">
+                      <button class="host-alias" type="button" @click="openHost(row.alias)" x-text="row.alias"></button>
+                      <span class="tool-state" :class="{ bad: row.error, good: row.metrics && !row.busy }" x-text="row.busy ? '采集中…' : (row.metrics ? '已连接' : '未取得快照')"></span>
+                    </div>
+                    <p class="tool-note" x-show="row.busy && !row.metrics">正在读取资源…</p>
+                    <p class="tool-error" x-show="row.error" x-text="row.error"></p>
+                    <template x-if="row.metrics">
+                      <div>
+                        <p class="tool-muted" x-text="row.metrics.env + ' · ' + hostAddress({ host: row.metrics.address, user: row.metrics.user, port: row.metrics.port })"></p>
+                        <template x-for="meter in monitorMeters(row.metrics)" :key="meter.label">
+                          <div class="metric-row">
+                            <div class="tool-row"><span x-text="meter.label"></span><b x-text="pct(meter.value)"></b></div>
+                            <div class="resource-track"><div :class="{ warm: meter.value >= 80, hot: meter.value >= 90 }" :style="barStyle(meter.value)"></div></div>
+                          </div>
+                        </template>
+                        <p class="tool-muted" x-show="row.metrics.notes && row.metrics.notes.length" x-text="(row.metrics.notes || []).join(' · ')"></p>
+                      </div>
                     </template>
-                  </div>
-                  <button class="btn btn-outline-primary btn-sm" type="button" x-show="!liveSessions().length" @click="show('terminal')">打开终端</button>
-                </div></div>
-              </div>
-              <div class="col-sm-6 col-lg-3">
-                <div class="card"><div class="card-body text-center"><div class="subheader">审计</div><div class="h1 mb-2" x-text="dashEntries()"></div><button class="btn btn-outline-primary btn-sm" type="button" @click="show('audit')">打开审计</button></div></div>
-              </div>
-            </div>
-            <div class="card mb-3"><div class="card-body"><div :class="hmacClass()" role="alert" x-text="hmacText()"></div><button class="btn btn-outline-secondary btn-sm" type="button" @click="show('bundle')">打开运维</button></div></div>
-            <div class="row row-cards mb-3">
-              <div class="col-lg-7">
-                <div class="card">
-                  <div class="card-header"><h3 class="card-title">近 14 天</h3></div>
-                  <div class="card-body"><div class="chart-box"><canvas id="chart-days"></canvas></div></div>
-                </div>
-              </div>
-              <div class="col-lg-5">
-                <div class="card">
-                  <div class="card-header"><h3 class="card-title">操作</h3></div>
-                  <div class="card-body"><div class="chart-box"><canvas id="chart-ops"></canvas></div></div>
-                </div>
-              </div>
-            </div>
-            <div class="row row-cards">
-              <div class="col-lg-6">
-                <div class="card">
-                  <div class="card-header"><h3 class="card-title">最近命令</h3></div>
-                  <div class="empty" x-show="dash.recent.length === 0"><div class="empty-ico" aria-hidden="true"></div><p class="empty-title">还没有命令记录</p><p class="empty-subtitle text-secondary">执行、上传或命令行操作会写到这里。</p><div class="empty-action"><button class="btn btn-primary" type="button" @click="show('terminal')">打开终端</button></div></div>
-                  <div class="table-responsive" x-show="dash.recent.length > 0">
-                    <table :class="tableClass()">
-                      <thead><tr><th>时间</th><th>状态</th><th>主机</th><th>命令 / 路径</th></tr></thead>
-                      <tbody>
-                        <template x-for="rec in dash.recent" :key="rec.id || rec.time + rec.host + subject(rec)">
-                          <tr :class="auditRowClass(rec)">
-                            <td class="text-secondary" x-text="formatTime(rec.time)"></td>
-                            <td><span :class="statusBadge(rec.status)" x-text="rec.status"></span></td>
-                            <td><button class="btn btn-link p-0" type="button" @click="openAuditHost(rec)" x-text="rec.host"></button></td>
-                            <td><button class="btn btn-ghost-secondary btn-sm clip" type="button" @click="openDetail('命令', subject(rec))" x-text="subject(rec)"></button></td>
-                          </tr>
-                        </template>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-              <div class="col-lg-6">
-                <div class="card">
-                  <div class="card-header"><h3 class="card-title">最近失败</h3></div>
-                  <div class="empty" x-show="dash.failures.length === 0"><div class="empty-ico" aria-hidden="true"></div><p class="empty-title">最近没有失败</p><p class="empty-subtitle text-secondary">策略拒绝、连接失败和认证失败会列在这里。</p><div class="empty-action"><button class="btn btn-primary" type="button" @click="show('audit')">打开审计</button></div></div>
-                  <div class="table-responsive" x-show="dash.failures.length > 0">
-                    <table :class="tableClass()">
-                      <thead><tr><th>时间</th><th>状态</th><th>主机</th><th>原因</th></tr></thead>
-                      <tbody>
-                        <template x-for="rec in dash.failures" :key="(rec.id || '') + rec.time">
-                          <tr :class="auditRowClass(rec)">
-                            <td class="text-secondary" x-text="formatTime(rec.time)"></td>
-                            <td><span :class="statusBadge(rec.status)" x-text="rec.status"></span></td>
-                            <td><button class="btn btn-link p-0" type="button" @click="openAuditHost(rec)" x-text="rec.host"></button></td>
-                            <td><button class="btn btn-ghost-secondary btn-sm clip" type="button" @click="openDetail('原因', rec.reason || subject(rec))" x-text="rec.reason || subject(rec)"></button></td>
-                          </tr>
-                        </template>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                    <div class="tool-row snapshot-foot">
+                      <small x-text="row.at ? '采样 ' + row.at : ''"></small>
+                      <button class="plain-link" type="button" @click="openDiagnosis(row.alias)">诊断服务 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                    </div>
+                  </article>
+                </template>
               </div>
             </div>
           </div>
 
-          <div x-show="is('terminal')" data-view="terminal" class="ws" :class="{ 'panel-overview': panel === 'overview', 'panel-files': panel === 'files', 'files-collapsed': filesCollapsed }" :style="workspaceGrid()" @dragenter.prevent="dragEnter($event)" @dragover.prevent="dragOver($event, '')" @dragleave="dragLeave($event)" @drop.prevent="dropFiles($event, '')">
+          <div x-show="is('diagnose')" data-view="diagnose" class="tool-content">
+            <form class="card tool-form" @submit.prevent="diagnoseService()">
+              <div class="diagnose-fields">
+                <div><label class="form-label">目标主机</label>
+                  <select class="form-select" aria-label="选择主机" x-model="diagnosis.alias" @change="pickDiagnosisHost()" :disabled="diagnosis.busy">
+              <option value="">选择主机</option>
+              <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
+            </select>
+                </div>
+                <div><label class="form-label">服务名称</label>
+                  <input class="form-control" list="service-list" required maxlength="64" autocomplete="off" x-model="diagnosis.name" @input="diagnosis.report = null" :disabled="diagnosis.busy" placeholder="选择已登记服务，或输入单元名">
+                  <datalist id="service-list"><template x-for="name in registeredServices()" :key="name"><option :value="name"></option></template></datalist>
+                </div>
+                <div><label class="form-label">日志时区偏移</label><input class="form-control" required x-model="diagnosis.offset" @input="diagnosis.report = null" :disabled="diagnosis.busy" placeholder="+08:00"></div>
+                <button type="submit" class="btn btn-primary" :disabled="!diagnosis.alias || !diagnosis.name.trim() || diagnosis.busy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span x-text="diagnosis.busy ? '读取中…' : '开始诊断'"></span></button>
+              </div>
+              <div class="registered-list" x-show="registeredServices().length">
+                <span>已登记</span>
+                <template x-for="name in registeredServices()" :key="name">
+                  <button type="button" class="host-filter-chip" :disabled="diagnosis.busy" :aria-pressed="diagnosis.name === name" @click="selectService(name)" x-text="name"></button>
+                </template>
+              </div>
+              <p class="tool-error" role="alert" x-show="diagnosis.error" x-text="diagnosis.error"></p>
+            </form>
+            <section class="card panel-empty" x-show="!diagnosis.report && !diagnosis.error">
+              <span class="summary-icon icon-host"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.5M7 16.5h.5"/></svg></span>
+              <strong x-text="diagnosis.busy ? '正在逐项读取诊断信息…' : '检查服务状态、端口和最近异常'"></strong>
+              <p>只读查询。未登记的服务仅检查 systemd，日志摘要覆盖最近 15 分钟，每个来源最多扫描 500 行。</p>
+              <button x-show="diagnosis.busy" class="plain-link" type="button" @click="abortRead('diagnosis')">停止诊断</button>
+            </section>
+            <template x-if="diagnosis.report">
+              <div class="tool-content">
+                <div class="tool-row"><h3 x-text="diagnosis.report.host + ' · ' + diagnosis.report.unit"></h3><span class="env-label" :data-env="diagnosis.report.env" x-text="diagnosis.report.env"></span></div>
+                <div class="evidence-grid">
+                  <article class="card evidence">
+                    <div class="tool-row"><b>systemd</b><small x-text="evidenceLabel(diagnosis.report.systemd.status)"></small></div>
+                    <template x-if="diagnosis.report.systemd.state">
+                      <div><strong :class="diagnosis.report.systemd.state.activeState === 'active' ? 'good' : 'bad'" x-text="diagnosis.report.systemd.state.activeState"></strong>
+                        <small x-text="diagnosis.report.systemd.state.loadState + ' · ' + diagnosis.report.systemd.state.subState + ' · PID ' + diagnosis.report.systemd.state.mainPid"></small>
+                      </div>
+                    </template>
+                    <p x-text="diagnosticReason(diagnosis.report.systemd.reason)"></p>
+                  </article>
+                  <article class="card evidence">
+                    <div class="tool-row"><b>TCP 端口</b><small x-text="evidenceLabel(diagnosis.report.port.status)"></small></div>
+                    <strong x-show="diagnosis.report.port.number" x-text="diagnosis.report.port.number"></strong>
+                    <small :class="{bad: diagnosis.report.port.listening === false}" x-text="diagnosis.report.port.status === 'observed' ? (diagnosis.report.port.listening ? '正在监听' : '未监听') : diagnosticReason(diagnosis.report.port.reason)"></small>
+                  </article>
+                  <article class="card evidence">
+                    <div class="tool-row"><b>日志来源</b><small x-text="evidenceLabel(diagnosis.report.logs.status)"></small></div>
+                    <strong x-text="(diagnosis.report.logs.sources || []).length"></strong>
+                    <small x-text="diagnosticReason(diagnosis.report.logs.reason) || '仅展示脱敏异常摘要'"></small>
+                  </article>
+                </div>
+                <section class="card">
+                  <div class="panel-title"><h3>最近异常</h3><small x-text="formatTime(diagnosis.report.logs.from) + ' — ' + formatTime(diagnosis.report.logs.until)"></small></div>
+                  <p class="tool-note" x-show="!(diagnosis.report.logs.sources || []).length">未登记日志文件。</p>
+                  <template x-for="(src, i) in (diagnosis.report.logs.sources || [])" :key="i">
+                    <div class="source-row">
+                      <div class="tool-row"><b x-text="src.path"></b><span class="tool-state" :class="{good: src.status === 'observed'}" x-text="evidenceLabel(src.status)"></span></div>
+                      <small x-show="src.shared">共享文件，仅显示可归属到当前服务的异常。</small>
+                      <small x-show="src.reason" x-text="diagnosticReason(src.reason)"></small>
+                      <template x-if="src.coverage"><small x-text="'扫描 ' + src.coverage.scannedLines + ' 行 · ' + (src.coverage.truncated ? '结果已截断' : (src.coverage.coversWindow ? '覆盖请求时段' : '未覆盖完整时段'))"></small></template>
+                      <template x-if="src.latestException"><div class="exception"><b x-text="src.latestException.root"></b><small x-text="src.latestException.count + ' 次 · 最近 ' + formatTime(src.latestException.last)"></small></div></template>
+                      <span x-show="!src.latestException && src.status === 'observed'">已扫描内容中未发现匹配异常</span>
+                    </div>
+                  </template>
+                </section>
+              </div>
+            </template>
+          </div>
+
+          <div x-show="is('commands')" data-view="commands" class="tool-layout">
+            <section class="card tool-side">
+              <div class="panel-title"><h3>我的收藏</h3><button class="plain-link" type="button" @click="chooseRecipe(null, -1)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>新建</button></div>
+              <p class="tool-note" x-show="!templates.length">从示例开始，或新建自己的命令。</p>
+              <div class="tool-choices">
+                <template x-for="(item, i) in templates" :key="i">
+                  <button class="target-row" type="button" :aria-pressed="recipe.index === i" @click="chooseRecipe(item, i)">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 3 6 6.5 1-4.7 4.5 1.1 6.5-5.9-3-5.9 3 1.1-6.5L2.5 10 9 9z"/></svg><span class="line-pair"><strong x-text="item.name"></strong><small x-text="item.body"></small></span>
+                  </button>
+                </template>
+              </div>
+              <div class="panel-title"><h3>命令示例</h3></div>
+              <template x-for="item in examples" :key="item.name">
+                <button class="target-row" type="button" @click="chooseRecipe(item, -1)">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg><span class="line-pair"><strong x-text="item.name"></strong><small x-text="item.body"></small></span>
+                </button>
+              </template>
+            </section>
+            <div class="tool-content">
+              <article class="card tool-form">
+                <div class="tool-row"><h3>命令模板</h3>
+                  <button type="button" class="plain-link bad" x-show="recipe.index >= 0" @click="deleteRecipe()">删除收藏</button>
+                </div>
+                <label class="form-label">名称</label><input class="form-control" x-model="recipe.name" placeholder="例如，查看应用日志" maxlength="80">
+                <label class="form-label">命令</label>
+                <textarea class="form-control command-code" rows="3" x-model="recipe.body" @input="recipe.preview = null" :readonly="recipe.busy || execBusy" placeholder="tail -n {{lines}} {{path}}" spellcheck="false"></textarea>
+                <p class="tool-muted">用 <code>{{name}}</code> 声明参数。收藏只将名称和模板明文保存在本浏览器，请勿填写密钥或密码。</p>
+                <div class="tool-actions">
+                  <button type="button" class="btn btn-outline-primary" @click="saveRecipe()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 3 6 6.5 1-4.7 4.5 1.1 6.5-5.9-3-5.9 3 1.1-6.5L2.5 10 9 9z"/></svg><span x-text="recipe.index >= 0 ? '更新收藏' : '保存收藏'"></span></button>
+                </div>
+              </article>
+              <article class="card tool-form">
+                <h3>预检与执行</h3>
+                <div class="recipe-fields">
+                  <div><label class="form-label">目标主机</label>
+                    <select class="form-select" aria-label="选择主机" x-model="recipe.alias" @change="recipe.preview = null" :disabled="recipe.busy || execBusy">
+              <option value="">选择主机</option>
+              <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
+            </select>
+                  </div>
+                  <template x-for="field in recipeFields()" :key="field">
+                    <label><span class="form-label" x-text="field"></span><input class="form-control" :value="recipe.args['arg_' + field] || ''" @input="setRecipeArg(field, $event.target.value)" :readonly="recipe.busy || execBusy" autocomplete="off" placeholder="单个名称、数字或路径"></label>
+                  </template>
+                </div>
+                <div class="tool-actions">
+                  <button type="button" class="btn btn-primary" @click="previewRecipe()" :disabled="recipe.busy || execBusy || execUncertain || !recipe.alias || !recipe.body.trim()" x-text="recipe.busy ? '预检中…' : '策略预检'"></button>
+                  <span class="tool-muted">仅检查策略，不连接主机。</span>
+                </div>
+                <p role="alert" x-show="recipe.error" class="tool-error" x-text="recipe.error"></p>
+                <template x-if="recipeCurrent()">
+                  <div class="recipe-preview">
+                    <div class="tool-row"><strong x-text="recipe.preview.host.alias + ' · ' + recipe.preview.host.env"></strong><span class="tool-state" :class="{good: recipe.preview.allowed, bad: !recipe.preview.allowed}" x-text="recipe.preview.allowed ? (recipe.preview.host.needsConfirm ? '需要确认' : '策略允许') : '策略拒绝'"></span></div>
+                    <small x-text="recipe.preview.host.user + '@' + recipe.preview.host.address + ' · ' + recipe.preview.host.mode"></small>
+                    <pre x-text="recipe.preview.command"></pre>
+                    <p x-show="recipe.preview.host.reason" x-text="recipe.preview.host.reason"></p>
+                    <p x-show="recipe.preview.host.outputSuppressed">主机禁止带回命令输出。</p>
+                    <button class="btn btn-primary" type="button" x-show="recipe.preview.allowed" :disabled="execBusy || execUncertain" @click="executeRecipe()" x-text="'确认在 ' + recipe.preview.host.alias + ' 执行'"></button>
+                  </div>
+                </template>
+                <p class="tool-error" x-show="errors.operate" x-text="errors.operate" role="alert"></p>
+                <p role="status" x-show="execBusy">命令处理中…</p>
+                <div class="tool-actions" x-show="execUncertain">
+                  <button type="button" class="btn btn-outline-primary" :disabled="execBusy" @click="checkExecResult()">查询上次执行结果</button>
+                  <button type="button" class="btn btn-outline-secondary" :disabled="execBusy" @click="clearExecOperation()">已核验，清除提示</button>
+                </div>
+                <pre class="tool-output" x-show="operateOut && execSnapshot && execSnapshot.planDigest" x-text="operateOut"></pre>
+              </article>
+            </div>
+          </div>
+
+          <div x-show="is('investigations')" data-view="investigations" class="tool-content">
+            <section class="card tool-toolbar">
+              <div><h3>排查时间线</h3><small>本页按操作者、主机和环境归组，相邻操作间隔超过 15 分钟时另起一组。</small></div>
+              <select class="form-select" aria-label="排查来源" x-model="historyLog.mode" @change="loadInvestigations()">
+                <option value="agent">仅 Agent 模式</option><option value="all">全部 CLI 记录</option>
+              </select>
+              <select class="form-select" aria-label="选择主机" x-model="historyLog.alias" @change="loadInvestigations()" :disabled="historyLog.busy">
+              <option value="">全部主机</option>
+              <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
+            </select>
+              <button type="button" class="btn btn-outline-secondary" @click="loadInvestigations()" :disabled="historyLog.busy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7m1-13v6h-6"/></svg>刷新</button>
+            </section>
+            <section class="card panel-empty" x-show="!historyLog.groups.length">
+              <span class="summary-icon icon-group"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 11h8m-8 5h5"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></span>
+              <strong x-text="historyLog.error || (historyLog.busy ? '正在读取审计…' : '没有匹配的排查记录')"></strong>
+              <p>新版本使用 <code>--agent-mode</code> 时会标记相应审计。旧记录可切换到「全部 CLI 记录」查看。</p>
+            </section>
+            <div class="tool-layout" x-show="historyLog.groups.length">
+              <section class="card tool-side">
+                <div class="panel-title"><h3>本页分组 <small x-text="historyLog.groups.length"></small></h3></div>
+                <div class="tool-choices">
+                  <template x-for="group in historyLog.groups" :key="group.id">
+                    <button class="target-row" type="button" :aria-pressed="historyLog.selected === group.id" @click="historyLog.selected = group.id">
+                      <span class="line-pair"><strong x-text="group.host || group.actor"></strong><small x-text="formatTime(group.newest)"></small></span>
+                      <span class="tool-state" :class="{bad: group.issues}" x-text="group.issues ? group.issues + ' 异常' : group.steps.length + ' 条'"></span>
+                    </button>
+                  </template>
+                </div>
+              </section>
+              <template x-if="currentInvestigation()">
+                <article class="card">
+                  <div class="panel-title"><h3 x-text="currentInvestigation().host || '本地操作'"></h3>
+                    <small x-text="(currentInvestigation().agent ? 'Agent 模式' : 'CLI') + ' · ' + currentInvestigation().actor + ' · ' + (currentInvestigation().env || '未标记环境')"></small>
+                    <button type="button" class="plain-link" x-show="hostByAlias(currentInvestigation().host)" @click="openDiagnosis(currentInvestigation().host)">诊断服务 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                  </div>
+                  <div class="timeline">
+                    <template x-for="(step, i) in currentInvestigation().steps" :key="step.id || i">
+                      <section class="timeline-step" :class="{failed: step.status !== 'ok'}">
+                        <div class="tool-row"><b x-text="step.op"></b><span :class="statusBadge(step.status)" x-text="step.status"></span>
+                          <small x-text="formatTime(step.time) + ' · ' + (step.duration_ms || 0) + ' ms'"></small>
+                        </div>
+                        <code x-text="subject(step)"></code>
+                        <p :class="step.status === 'ok' ? 'tool-muted' : 'tool-error'" x-show="step.reason" x-text="step.reason"></p>
+                        <details x-show="step.result_summary"><summary>查看审计摘要</summary><pre x-text="step.result_summary"></pre></details>
+                        <small x-show="!step.result_summary">没有留存输出摘要</small>
+                      </section>
+                    </template>
+                  </div>
+                </article>
+              </template>
+            </div>
+            <div class="tool-actions" x-show="historyLog.total > 100">
+              <button class="btn btn-outline-secondary" type="button" :disabled="historyLog.page <= 1" @click="loadInvestigations(historyLog.page - 1)">上一页</button>
+              <span x-text="'第 ' + historyLog.page + ' 页 · 共 ' + historyLog.total + ' 条'"></span>
+              <button class="btn btn-outline-secondary" type="button" :disabled="historyLog.page * 100 >= historyLog.total" @click="loadInvestigations(historyLog.page + 1)">下一页</button>
+            </div>
+          </div>
+
+          <div x-show="is('home')" data-view="home" class="dashboard">
+            <div class="alert alert-danger" role="alert" x-show="errors.home" x-text="errors.home"></div>
+            <div class="alert alert-danger" role="alert" x-show="errors.hosts" x-text="errors.hosts"></div>
+            <div class="alert alert-warning" role="alert" x-show="errors.sessions" x-text="errors.sessions"></div>
+            <div x-show="dash.hmac && dash.hmac.status && dash.hmac.status !== 'ok' && dash.hmac.status !== 'unsigned'" :class="hmacClass()" role="alert" x-text="hmacText()"></div>
+            <div class="summary-strip">
+                <button type="button" class="card summary-item" @click="show('hosts')">
+                  <span class="summary-icon icon-host"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.5M7 16.5h.5"/></svg></span>
+                  <span>主机总数<strong x-text="catalog.hosts.length"></strong></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+                <button type="button" class="card summary-item" @click="show('groups')">
+                  <span class="summary-icon icon-group"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg></span>
+                  <span>主机分组<strong x-text="catalog.groups.length"></strong></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+                <button type="button" class="card summary-item" @click="show('sessions')" title="查看会话列表">
+                  <span class="summary-icon icon-term"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg></span>
+                  <span>在线会话<strong x-text="liveCount()"></strong></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+                <button type="button" class="card summary-item" @click="show('audit')">
+                  <span class="summary-icon icon-audit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 11h8m-8 5h5"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></span>
+                  <span>CLI 审计记录<strong x-text="dashEntries()"></strong></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                </button>
+            </div>
+
+            <div class="dashboard-grid">
+              <section class="card quick">
+                <div class="panel-title">
+                  <h3>快速连接</h3>
+                  <button class="plain-link" type="button" @click="showQuickMatches()" x-show="catalog.hosts.length"><span x-text="quickQuery.trim() ? '查看匹配 (' + quickResults.length + ')' : '全部主机'"></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                </div>
+                <div class="quick-body" x-show="catalog.hosts.length">
+                  <div class="search-field">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+                    <input class="form-control" id="quick-search" type="search" autocomplete="off" placeholder="搜索别名、地址、分组或标签" aria-label="快速查找主机" aria-keyshortcuts="/" x-model="quickQuery" @keydown="quickKey($event)">
+                    <kbd x-show="!quickQuery">/</kbd>
+                  </div>
+                  <div class="quick-list">
+                    <template x-for="h in quickResults.slice(0, 5)" :key="'quick-' + h.alias">
+                      <div class="quick-row">
+                        <button type="button" class="pin-host" :aria-pressed="pinnedHosts.includes(h.alias)" :aria-label="(pinnedHosts.includes(h.alias) ? '取消收藏 ' : '收藏 ') + h.alias" :title="pinnedHosts.includes(h.alias) ? '取消收藏' : '收藏到概览'" @click="togglePin(h.alias)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 3 6 6.5 1-4.7 4.5 1.1 6.5-5.9-3-5.9 3 1.1-6.5L2.5 10 9 9z"/></svg></button>
+                        <button class="quick-name" type="button" @click="openHost(h.alias)" :title="'查看详情 · ' + h.alias + ' · ' + hostAddress(h)">
+                          <strong><span class="live-dot" x-show="hasSession(h.alias)" title="在线会话" aria-label="在线会话"></span><span x-text="h.alias"></span></strong><small x-text="hostAddress(h)"></small>
+                        </button>
+                        <span class="env-label" :data-env="h.env" x-text="h.env" :title="h.env"></span>
+                        <span class="quick-group" x-text="h.group" :title="groupCaption(groupByName(h.group)) || h.group"></span>
+                        <button type="button" class="quick-action" x-show="h.terminalAllowed !== false" :aria-label="(hasLiveTab(h.alias) ? '返回 ' : '打开 ') + h.alias + ' 的终端'" :disabled="termOpening" @click="focusTerminal(h.alias)" :title="'打开 ' + h.alias + ' 的终端'">
+                          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg><span x-text="hasLiveTab(h.alias) ? '返回' : '终端'"></span>
+                        </button>
+                        <button type="button" class="quick-action controlled" x-show="h.terminalAllowed === false" :aria-label="'打开 ' + h.alias + ' 的受控执行表单'" @click="openControlled(h.alias)" :title="h.terminalReason + ' · 打开受控执行表单'"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>受控执行</button>
+                      </div>
+                    </template>
+                    <div class="panel-empty" x-show="!quickResults.length">
+                      <strong>没有匹配的主机</strong><button class="plain-link" type="button" @click="quickQuery = ''">清空搜索</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="panel-empty" x-show="!catalog.hosts.length && !catalogLoading && !errors.hosts">
+                  <span class="summary-icon icon-host"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.5M7 16.5h.5"/></svg></span>
+                  <strong x-text="catalog.groups.length ? '添加第一台主机' : '先为主机创建分组'"></strong>
+                  <p x-text="catalog.groups.length ? '填写连接地址和登录方式，就能在这里打开终端。' : '分组决定主机所属的环境，创建后就可以添加主机。'"></p>
+                  <button class="btn btn-primary" type="button" @click="startHostSetup()" x-text="catalog.groups.length ? '添加主机' : '创建分组'"></button>
+                </div>
+              </section>
+
+              <section class="card activity">
+                <div class="panel-title">
+                  <h3>CLI 活动 <small>近 14 天</small></h3>
+                  <div class="switcher" x-show="activityTotal()" role="group" aria-label="图表类型">
+                    <button type="button" :aria-pressed="activityMode === 'days'" @click="activityMode = 'days'">趋势</button>
+                    <button type="button" :aria-pressed="activityMode === 'ops'" @click="activityMode = 'ops'">操作分布</button>
+                  </div>
+                </div>
+                <div class="activity-summary" x-show="activityTotal()">
+                  <strong x-text="activityTotal()"></strong> 次操作
+                  <span class="activity-rate" x-text="(100 * activityTotal('ok') / (activityTotal() || 1)).toFixed(1) + '% 成功'"></span>
+                </div>
+                <div class="chart-area" x-show="activityTotal()">
+                  <div class="chart-layer" :class="{ 'is-hidden': activityMode !== 'days' }">
+                    <canvas id="chart-days" role="img" aria-label="近 14 天每日 CLI 操作次数"></canvas>
+                  </div>
+                  <div class="chart-layer" :class="{ 'is-hidden': activityMode !== 'ops' }">
+                    <canvas id="chart-ops" role="img" aria-label="近 14 天各类 CLI 操作次数"></canvas>
+                  </div>
+                </div>
+                <div class="activity-legend" x-show="activityTotal() && activityMode === 'days'">
+                  <span>成功 <b x-text="activityTotal('ok')"></b></span>
+                  <span>拒绝 <b x-text="activityTotal('denied')"></b></span>
+                  <span>其他 <b x-text="activityTotal('other')"></b></span>
+                </div>
+                <div class="panel-empty" x-show="!activityTotal()">
+                  <span class="summary-icon icon-term"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span>
+                  <strong>近 14 天没有命令行记录</strong>
+                  <p>网页操作可在审计中按来源查看。</p>
+                  <button type="button" class="plain-link" @click="show('audit')">查看审计 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                </div>
+              </section>
+            </div>
+
+            <section class="card recent">
+              <div class="panel-title">
+                <div class="record-tabs" role="group" aria-label="CLI 记录">
+                  <button type="button" :aria-pressed="!recentFailures" @click="recentFailures = false">最近命令</button>
+                  <button type="button" :aria-pressed="recentFailures" @click="recentFailures = true">最近失败 <span x-show="dash.failures.length" x-text="dash.failures.length"></span></button>
+                </div>
+                <button type="button" class="plain-link" @click="show('audit')">查看审计 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+              </div>
+              <div class="table-responsive" x-show="(recentFailures ? dash.failures : dash.recent).length">
+                <table :class="tableClass()">
+                  <thead><tr><th>时间</th><th>主机</th><th>操作</th><th x-text="recentFailures ? '原因' : '命令 / 路径'"></th><th>状态</th></tr></thead>
+                  <tbody>
+                    <template x-for="(rec, idx) in (recentFailures ? dash.failures : dash.recent)" :key="rec.id || rec.time + '-' + idx">
+                      <tr>
+                        <td class="record-time" x-text="formatTime(rec.time)"></td>
+                        <td><button class="plain-link" type="button" @click="openAuditHost(rec)" x-text="rec.host" :title="rec.host"></button></td>
+                        <td x-text="rec.op"></td>
+                        <td><button class="record-detail" type="button" @click="openDetail(recentFailures ? '原因' : '命令', (recentFailures && rec.reason) || subject(rec) || rec.op)" x-text="(recentFailures && rec.reason) || subject(rec) || rec.op"></button></td>
+                        <td><span :class="statusBadge(rec.status)" x-text="rec.status"></span></td>
+                      </tr>
+                    </template>
+                  </tbody>
+                </table>
+              </div>
+              <div class="panel-empty" x-show="!(recentFailures ? dash.failures : dash.recent).length">
+                <strong x-text="recentFailures ? '最近没有失败' : '还没有命令行记录'"></strong>
+                <p x-text="recentFailures ? '这里汇总最近 40 条 CLI 记录中的失败操作。' : '使用 ssh-cli 执行命令或传输文件后，记录会显示在这里。'"></p>
+              </div>
+            </section>
+          </div>
+
+          <div x-show="is('terminal')" data-view="terminal" class="ws" :class="{ 'is-idle': !termTabs.length && !workspaceLive(), 'panel-overview': panel === 'overview', 'panel-files': panel === 'files', 'files-collapsed': filesCollapsed }" :style="workspaceGrid()" @dragenter.prevent="dragEnter($event)" @dragover.prevent="dragOver($event, '')" @dragleave="dragLeave($event)" @drop.prevent="dropFiles($event, '')">
             <div class="ws-mobile-nav" role="group" aria-label="工作区面板">
               <button type="button" class="btn btn-sm" :aria-pressed="panel === 'terminal'" @click="selectPanel('terminal')">终端</button>
               <button type="button" class="btn btn-sm" :aria-pressed="panel === 'overview'" @click="selectPanel('overview')">概况</button>
@@ -158,7 +473,7 @@
             <div class="ws-side">
             <aside class="ws-overview" data-pane="overview">
               <div class="ws-overview-head">
-                <div class="ws-host-row"><span>主机名称：</span><strong class="ws-host" :title="overviewTitle()" x-text="overviewTitle()"></strong></div>
+                <div class="ws-host-row" x-show="workspaceLive()"><span>主机名称：</span><strong class="ws-host" :title="overviewTitle()" x-text="overviewTitle()"></strong></div>
                 <div class="ws-host-row"><span>主机别名：</span><span class="ws-alias" :title="panelAlias()" x-text="panelAlias() || '—'"></span></div>
                 <div class="ws-addr">
                   <span class="ws-conn" :class="overviewStatusClass()" role="status" x-text="overviewStatus()"></span>
@@ -169,8 +484,18 @@
                 </div>
                 <div class="ws-via" x-show="viaOf(panelAlias())" x-text="viaOf(panelAlias())"></div>
               </div>
-              <div class="ws-offline" x-show="!workspaceLive()">
-                <p class="empty-subtitle text-secondary">打开终端或点「连接」后这里才显示概况和文件。</p>
+              <div class="ws-offline" x-show="!termTabs.length && !workspaceLive()">
+                <div class="panel-title">
+                  <h3>快捷切换</h3>
+                  <button type="button" class="plain-link" @click="openHostPicker()" x-show="catalog.hosts.length">全部主机 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                </div>
+                <p class="ws-quiet" x-show="!catalog.hosts.length">还没有主机</p>
+                <template x-for="h in quickResults.slice(0, 5)" :key="'switch-' + h.alias">
+                  <button class="ws-shortcut" type="button" :aria-pressed="termAlias === h.alias" @click="selectWorkspaceTarget(h.alias)" :title="'选择 ' + h.alias + ' · ' + h.host">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.5M7 16.5h.5"/></svg><span x-text="h.alias"></span><small class="env-label" :data-env="h.env" x-text="h.env"></small>
+                  </button>
+                </template>
+                <p class="ws-quiet" x-show="catalog.hosts.length">切换后，点「打开终端」或「连接文件」。</p>
               </div>
               <div x-show="workspaceLive()">
               <p class="ws-quiet" x-show="workspaceLive() && metricsPending()">正在读取概况…</p>
@@ -306,27 +631,51 @@
                       </template>
                     </div>
                   </div>
+                  <div class="ws-bar-label" x-show="!termTabs.length"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>终端工作区</div>
                   <div class="btn-list ws-connect-actions">
                     <button id="terminal-host-choice" class="ws-host-trigger" type="button" @click="openHostPicker()" aria-haspopup="dialog" aria-controls="terminal-host-picker" :aria-expanded="hostPickerOpen" :title="'待连接主机：' + (termAlias || '未选择') + ' · ' + terminalHostCaption()"><span><strong x-text="termAlias || '选择主机'"></strong><small x-text="terminalHostCaption()"></small></span><span aria-hidden="true">⌄</span></button>
-                    <button class="btn btn-primary" type="button" :disabled="termOpening || !termAlias" @click="openTerminal(termAlias)" x-text="termOpening ? '连接中…' : '打开终端'" title="交互终端按远端账号权限运行，不逐条检查命令策略；readonly 也可打开">打开终端</button>
-                    <button class="btn btn-outline-secondary" type="button" :disabled="!panelAlias() || workspaceLive()" @click="openWorkspaceHost()" :title="'连接当前工作区 ' + panelAlias() + ' 的文件与监控，不创建终端'">连接文件</button>
-                    <button class="btn btn-outline-secondary" type="button" :disabled="!panelAlias()" @click="closeWorkspaceHost()" :title="'断开 ' + panelAlias() + ' 的文件连接和全部终端'">断开此主机</button>
+                    <button class="btn btn-primary" type="button" x-show="termTabs.length && !terminalBlocked(termAlias)" :disabled="termOpening || !termAlias" @click="openTerminal(termAlias)" x-text="termOpening ? '连接中…' : '打开终端'" title="交互终端按远端账号权限运行，不逐条检查命令策略；readonly 也可打开">打开终端</button>
+                    <button class="btn btn-primary" type="button" x-show="termTabs.length && terminalBlocked(termAlias)" @click="openControlled(termAlias)">受控执行</button>
+                    <button class="btn btn-outline-secondary" type="button" x-show="termTabs.length" :disabled="!panelAlias() || workspaceLive()" @click="openWorkspaceHost()" :title="'连接当前工作区 ' + panelAlias() + ' 的文件与监控，不创建终端'">连接文件</button>
+                    <button class="btn btn-outline-secondary" type="button" x-show="termTabs.length || workspaceLive()" :disabled="!panelAlias()" @click="closeWorkspaceHost()" :title="'断开 ' + panelAlias() + ' 的文件连接和全部终端'">断开此主机</button>
                   </div>
                 </div>
-                <div class="empty" x-show="termTabs.length === 0">
-                  <div class="empty-ico" aria-hidden="true"></div>
-                  <p class="empty-title">还没有打开的终端</p>
-                  <p class="empty-subtitle text-secondary">选一台主机后点「打开终端」，也可以同时打开多个。交互终端按远端账号权限运行，不逐条检查命令策略；readonly 也可打开。只浏览文件时点「连接文件」。</p>
-                  <div class="empty-action"><button class="btn btn-primary" type="button" @click="openTerminal(termAlias)">打开终端</button></div>
+                <div class="terminal-start" x-show="termTabs.length === 0" aria-label="还没有打开的终端">
+                  <div class="terminal-prompt">
+                    <span class="prompt-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 6 6 6-6 6m8 0h6"/></svg></span>
+                    <h3 x-text="termAlias || '选择连接主机'"></h3>
+                    <div class="prompt-meta" x-show="termAlias">
+                      <span x-text="terminalHostCaption()"></span>
+                      <span x-text="hostAddress(hostByAlias(termAlias))"></span>
+                    </div>
+                    <div class="prompt-actions" x-show="termAlias">
+                      <button class="btn btn-primary" type="button" x-show="!terminalBlocked(termAlias)" :disabled="termOpening" @click="openTerminal(termAlias)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></svg><span x-text="termOpening ? '连接中…' : '打开终端'"></span></button>
+                      <button class="btn btn-primary" type="button" x-show="terminalBlocked(termAlias)" @click="openControlled(termAlias)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>受控执行</button>
+                      <button class="btn file-connect" type="button" x-show="!workspaceLive() && !terminalBlocked(termAlias)" @click="openWorkspaceHost()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg>连接文件</button>
+                    </div>
+                    <button class="btn btn-primary" type="button" x-show="!termAlias && catalog.hosts.length" @click="openHostPicker()">选择主机</button>
+                    <button class="btn btn-primary" type="button" x-show="!catalog.hosts.length && !catalogLoading" @click="show('hosts')">管理主机</button>
+                    <p x-show="termAlias && !terminalBlocked(termAlias)">终端使用远端账号权限，输入的命令不逐条检查策略。</p>
+                    <p x-show="terminalBlocked(termAlias)" x-text="terminalBlockMessage(termAlias)"></p>
+                  </div>
                 </div>
-                <div id="term-screen" class="term-screen" x-show="termTabs.length > 0"></div>
+                <div class="split-controls" x-show="termTabs.length > 1">
+                  <label for="split-choice">分屏对照</label>
+                  <select id="split-choice" class="form-select form-select-sm" :value="splitPeer" @change="splitTerminal($event.target.value)">
+                    <option value="">单窗格</option>
+                    <template x-for="tab in splitOptions()" :key="tab.id"><option :value="tab.id" :selected="tab.id === splitPeer" x-text="terminalTabLabel(tab)"></option></template>
+                  </select>
+                  <small x-show="splitPeer">输入仅发送到高亮窗格</small>
+                  <button x-show="splitPeer" type="button" class="plain-link" @click="splitTerminal('')">退出分屏</button>
+                </div>
+                <div id="term-screen" class="term-screen" :class="{ 'is-split': splitPeer }" x-show="termTabs.length > 0"></div>
               </div>
               <div class="ws-split" role="separator" aria-orientation="horizontal" aria-label="调整文件区高度" @mousedown.prevent="beginSplit('lower', $event)">
                 <div class="ws-split-status" @mousedown.stop>
                   <span class="ws-identity-line" :title="terminalStatusLine()" x-text="terminalStatusLine()"></span>
                   <span class="ws-session-line" :title="workspaceSession()" x-text="workspaceSession()"></span>
                   <button type="button" class="btn btn-sm btn-outline-primary" x-show="canReconnectTerminal()" :disabled="termOpening" @click="reconnectTerminal()">重新连接</button>
-                  <button type="button" class="btn btn-sm btn-outline-secondary" x-show="terminalBlocked(panelAlias())" @click="show('operate')">执行受策略检查的命令</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" x-show="terminalBlocked(panelAlias())" @click="openControlled(panelAlias())">执行受策略检查的命令</button>
                 </div>
               </div>
               <div class="ws-lower" data-pane="files">
@@ -339,7 +688,7 @@
                     <span class="ws-identity-line" :title="terminalStatusLine()" x-text="terminalStatusLine()"></span>
                     <span class="ws-session-line" :title="workspaceSession()" x-text="workspaceSession()"></span>
                     <button type="button" class="btn btn-sm btn-outline-primary" x-show="canReconnectTerminal()" :disabled="termOpening" @click="reconnectTerminal()">重新连接</button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" x-show="terminalBlocked(panelAlias())" @click="show('operate')">执行受策略检查的命令</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" x-show="terminalBlocked(panelAlias())" @click="openControlled(panelAlias())">执行受策略检查的命令</button>
                   </div>
                   <div class="btn-list" x-show="files.mode !== 'history'">
                     <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="filesLoading || !workspaceLive()" @click="refreshFiles()">刷新</button>
@@ -355,6 +704,9 @@
                   <span x-text="fileAction ? fileAction.message : ''"></span>
                   <button class="btn btn-sm btn-outline-primary" type="button" x-show="fileAction && !fileAction.done && !fileAction.uncertain" :disabled="fileBusy || !fileScopeCurrent(fileAction ? fileAction.scope : null)" @click="editFileAction(fileAction)">修改后重试</button>
                   <button class="btn btn-sm btn-outline-secondary" type="button" :disabled="fileBusy" @click="clearFileAction()" x-text="fileAction && fileAction.uncertain ? '已核验，清除提示' : '关闭提示'"></button>
+                </div>
+                <div class="files-idle" x-show="!workspaceLive()">
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/></svg><span x-text="terminalBlocked(panelAlias()) ? '当前主机的访问受策略限制' : '连接后可浏览远端文件和历史记录'"></span>
                 </div>
                 <div x-show="workspaceLive() && files.mode !== 'history'" class="ws-file-body" @contextmenu.prevent="openMenu($event, null)">
                   <form class="ws-pathbar" @submit.prevent="jumpPath($event)">
@@ -443,34 +795,33 @@
             </template>
           </div>
 
-          <div x-show="is('hosts')" data-view="hosts">
+          <div x-show="is('hosts')" data-view="hosts" class="inventory">
             <div class="card">
-              <div class="card-header">
-                <div>
-                  <h3 class="card-title">主机</h3>
-                  <p class="text-secondary m-0">密码只通过主机表单提交，不会出现在审计记录里。从清单导入仍用命令行 ssh-cli import ssh-ops。</p>
-                </div>
-                <div class="card-actions">
-                  <button class="btn btn-outline-primary" type="button" @click="openBatch()">批量执行</button>
-                  <button class="btn btn-primary" type="button" @click="openHostForm()">添加主机</button>
-                </div>
-              </div>
               <div class="card-body border-bottom">
-                <label class="form-label" for="host-search">搜索</label>
-                <input id="host-search" class="form-control" x-model="q.hosts" @input="resetPage('hosts')" placeholder="别名、分组、地址、标签（按 / 聚焦）" autocomplete="off">
+                <div class="inventory-tools">
+                  <div class="search-field">
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+                    <input id="host-search" type="search" aria-label="搜索主机" aria-keyshortcuts="/" class="form-control" x-model="q.hosts" @input="resetPage('hosts')" placeholder="搜索别名、地址、分组或标签" autocomplete="off">
+                    <kbd x-show="!q.hosts">/</kbd>
+                  </div>
+                  <button type="button" class="btn btn-outline-secondary" :disabled="catalogLoading" @click="loadCatalog()" aria-label="刷新主机列表" title="刷新主机列表"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7m1-13v6h-6"/></svg></button>
+                  <button class="btn btn-outline-secondary" type="button" @click="monitorSelected()" :disabled="!selectedAliases().length">多机监控</button>
+                  <button class="btn btn-outline-secondary" type="button" @click="openBatch()" :disabled="!selectedAliases().length && !batchBusy && !batchUncertain">批量执行<span x-show="selectedAliases().length" x-text="' (' + selectedAliases().length + ')'"></span></button>
+                  <button class="btn btn-primary" type="button" @click="startHostSetup()" :disabled="catalogLoading || !!errors.hosts"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span x-text="catalog.groups.length ? '添加主机' : '创建分组'"></span></button>
+                </div>
                 <div class="host-filters" aria-label="筛选主机">
                   <div class="host-filter-row" role="group" aria-labelledby="hosts-env-label"><span id="hosts-env-label" class="host-filter-label">环境</span><div class="host-filter-chips"><button type="button" class="host-filter-chip" :aria-pressed="!hostFilter.env.length" @click="toggleHostFilter('hosts', 'env', '')">全部</button><template x-for="e in hostFacetOptions('hosts', 'env')" :key="'host-env-' + e.value"><button type="button" class="host-filter-chip" :aria-pressed="hostFilter.env.includes(e.value)" :disabled="!e.available && !hostFilter.env.includes(e.value)" :title="e.title" @click="toggleHostFilter('hosts', 'env', e.value)"><span x-text="e.label"></span><small x-text="e.count"></small></button></template></div></div>
                   <div class="host-filter-row" role="group" aria-labelledby="hosts-group-label"><span id="hosts-group-label" class="host-filter-label">分组</span><div class="host-filter-chips"><button type="button" class="host-filter-chip" :aria-pressed="!hostFilter.group.length" @click="toggleHostFilter('hosts', 'group', '')">全部</button><template x-for="g in hostFacetOptions('hosts', 'group')" :key="'host-group-' + g.value"><button type="button" class="host-filter-chip" :aria-pressed="hostFilter.group.includes(g.value)" :disabled="!g.available && !hostFilter.group.includes(g.value)" :title="g.title" @click="toggleHostFilter('hosts', 'group', g.value)"><span x-text="g.label"></span><small x-text="g.count"></small></button></template></div></div>
                 </div>
-                <div class="host-filter-summary"><span role="status" x-text="'匹配 ' + hostTotal() + ' / ' + catalog.hosts.length + ' 台 · 同类可多选，环境和分组一起筛选'"></span><button type="button" class="btn btn-sm btn-ghost-secondary" @click="clearHostFilters('hosts')" x-show="q.hosts || hostFilter.env.length || hostFilter.group.length">清空筛选</button></div>
-                <div class="host-filter-summary" x-show="selectedAliases().length"><span role="status" x-text="hostSelectionSummary()"></span><button type="button" class="btn btn-sm btn-ghost-secondary" @click="selected = {}; pickAll = false">清空选择</button></div>
+                <div class="host-filter-summary"><span role="status" x-text="'匹配 ' + hostTotal() + ' / ' + catalog.hosts.length + ' 台'"></span><button type="button" class="btn btn-sm btn-ghost-secondary" @click="clearHostFilters('hosts')" x-show="q.hosts || hostFilter.env.length || hostFilter.group.length">清空筛选</button></div>
+                <div class="host-filter-summary" x-show="selectedAliases().length"><span role="status" x-text="hostSelectionSummary()"></span><button type="button" class="btn btn-sm btn-ghost-secondary" @click="selected = {}">清空选择</button></div>
                 <div class="alert alert-danger mt-3" role="alert" x-show="errors.hosts" x-text="errors.hosts"></div>
               </div>
-              <div class="empty" x-show="catalog.hosts.length === 0">
+              <div class="empty" x-show="catalog.hosts.length === 0 && !catalogLoading && !errors.hosts">
                 <div class="empty-ico" aria-hidden="true"></div>
                 <p class="empty-title">还没有主机</p>
-                <p class="empty-subtitle text-secondary">点「添加主机」，或在命令行运行 ssh-cli host add。密码只通过表单进入加密存储。</p>
-                <div class="empty-action"><button class="btn btn-primary" type="button" @click="openHostForm()">添加主机</button></div>
+                <p class="empty-subtitle text-secondary">先创建分组，再添加主机。也可以用 ssh-cli import ssh-ops 导入清单。</p>
+                <div class="empty-action"><button class="btn btn-primary" type="button" @click="startHostSetup()" x-text="catalog.groups.length ? '添加主机' : '创建分组'"></button></div>
               </div>
               <div class="empty" x-show="catalog.hosts.length > 0 && hostTotal() === 0">
                 <div class="empty-ico" aria-hidden="true"></div>
@@ -482,24 +833,28 @@
                 <table :class="tableClass()">
                   <thead>
                     <tr>
-                      <th class="w-1"><input class="form-check-input" type="checkbox" aria-label="全选当前页" @change="togglePage($event.target.checked)"></th>
-                      <th>别名</th><th>分组</th><th>环境</th><th>地址</th><th>端口</th><th>用户</th><th>认证</th><th>标签</th><th></th>
+                      <th class="w-1"><input class="form-check-input" type="checkbox" aria-label="全选当前页" x-effect="syncPageSelection($el)" @change="togglePage($event.target.checked)"></th>
+                      <th>主机 / 分组</th><th>环境</th><th>连接地址</th><th>认证</th><th>标签</th><th>操作</th>
                     </tr>
                   </thead>
                   <tbody id="hosts">
                     <template x-for="h in filteredHosts()" :key="h.alias">
-                      <tr>
+                      <tr :class="{ 'is-selected': selected[h.alias] }">
                         <td><input class="form-check-input" type="checkbox" :checked="!!selected[h.alias]" @change="toggleHost(h.alias, $event.target.checked)" :aria-label="'选择 ' + h.alias"></td>
-                        <td><span x-text="h.alias"></span> <span class="badge bg-blue-lt" x-show="h.default">默认</span> <span class="host-via" x-show="h.via" x-text="'经由 ' + h.via"></span></td>
-                        <td x-text="groupCaption(groupByName(h.group)) || h.group"></td>
-                        <td x-text="h.env"></td>
-                        <td x-text="h.host"></td>
-                        <td x-text="h.port"></td>
-                        <td x-text="h.user"></td>
+                        <td><div class="host-name-cell">
+                          <button type="button" class="pin-host" :aria-pressed="pinnedHosts.includes(h.alias)" :aria-label="(pinnedHosts.includes(h.alias) ? '取消收藏 ' : '收藏 ') + h.alias" :title="pinnedHosts.includes(h.alias) ? '取消收藏' : '收藏到概览'" @click="togglePin(h.alias)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 3 6 6.5 1-4.7 4.5 1.1 6.5-5.9-3-5.9 3 1.1-6.5L2.5 10 9 9z"/></svg></button>
+                          <div><button type="button" class="host-alias" @click="openHost(h.alias)" x-text="h.alias"></button>
+                            <span class="badge bg-blue-lt" x-show="h.default">默认</span>
+                            <small x-text="groupCaption(groupByName(h.group)) || h.group"></small>
+                          </div>
+                        </div></td>
+                        <td><span class="env-label" :data-env="h.env" x-text="h.env"></span></td>
+                        <td class="host-address"><span x-text="hostAddress(h)"></span><small x-show="h.via" x-text="'经由 ' + h.via"></small></td>
                         <td><span class="badge bg-secondary-lt" x-text="h.auth"></span></td>
                         <td><button class="btn btn-ghost-secondary btn-sm clip" type="button" x-show="(h.tags || []).length" @click="openDetail('标签', (h.tags || []).join(', '))" x-text="(h.tags || []).join(', ')"></button></td>
-                        <td class="text-end">
-                          <button class="btn btn-outline-primary btn-sm" type="button" @click="openTerminal(h.alias)">终端</button>
+                        <td class="host-actions">
+                          <button class="btn btn-outline-primary btn-sm" type="button" x-show="h.terminalAllowed !== false" @click="openTerminal(h.alias)">终端</button>
+                          <button class="btn btn-outline-primary btn-sm" type="button" x-show="h.terminalAllowed === false" :title="h.terminalReason" @click="openControlled(h.alias)">受控执行</button>
                           <button class="btn btn-outline-secondary btn-sm" type="button" @click="openHost(h.alias)">详情</button>
                           <button class="btn btn-outline-secondary btn-sm" type="button" @click="openHostForm(h)">编辑</button>
                           <button class="btn btn-outline-danger btn-sm" type="button" @click="removeHost(h.alias)">删除</button>
@@ -542,7 +897,9 @@
                 </div>
                 <div class="card-actions">
                   <button class="btn btn-outline-secondary" type="button" @click="show('hosts')">返回主机</button>
-                  <button class="btn btn-outline-primary" type="button" @click="openTerminal(currentHost)">终端</button>
+                  <button class="btn btn-outline-primary" type="button" x-show="!terminalBlocked(currentHost)" @click="openTerminal(currentHost)">终端</button>
+                  <button class="btn btn-outline-primary" type="button" x-show="hostByAlias(currentHost)" @click="openControlled(currentHost)">受控执行</button>
+                  <button class="btn btn-outline-secondary" type="button" x-show="hostByAlias(currentHost)" @click="openDiagnosis(currentHost)">服务诊断</button>
                   <button class="btn btn-outline-secondary" type="button" @click="openHistory(currentHost)">历史</button>
                   <button class="btn btn-primary" type="button" @click="openSession(currentHost)">打开会话</button>
                 </div>
@@ -592,7 +949,7 @@
                   </table>
                 </div>
                 <h3 class="card-title mt-3">最近审计</h3>
-                <div class="empty" x-show="(detail.audit || []).length === 0"><div class="empty-ico" aria-hidden="true"></div><p class="empty-title">这台主机还没有审计</p><p class="empty-subtitle text-secondary">在执行页对它跑一条命令，或用 ssh-cli exec。</p><div class="empty-action"><button class="btn btn-primary" type="button" @click="openTerminal(currentHost)">打开终端</button></div></div>
+                <div class="empty" x-show="(detail.audit || []).length === 0"><div class="empty-ico" aria-hidden="true"></div><p class="empty-title">这台主机还没有审计</p><p class="empty-subtitle text-secondary">可在受控执行页输入命令，或用 ssh-cli exec。</p><div class="empty-action"><button class="btn btn-primary" type="button" @click="openControlled(currentHost)">受控执行</button></div></div>
                 <div class="table-responsive" x-show="(detail.audit || []).length > 0">
                   <table :class="tableClass()">
                     <thead><tr><th>时间</th><th>状态</th><th>命令 / 路径</th></tr></thead>
@@ -900,12 +1257,12 @@
             </div>
           </div>
 
-          <div x-show="is('audit')" data-view="audit">
+          <div x-show="is('audit')" data-view="audit" class="audit-log">
             <div class="card">
               <div class="card-header">
                 <div>
-                  <h3 class="card-title">审计</h3>
-                  <p class="text-secondary m-0">读取和命令行 ssh-cli audit list 同一份日志。筛选条件发给本机接口，不会改配置。</p>
+                  <h3 class="card-title">操作记录</h3>
+                  <p class="text-secondary m-0">与 ssh-cli audit list 共用本机日志，可按来源区分命令行和网页操作。</p>
                 </div>
                 <div class="card-actions">
                   <button class="btn btn-outline-secondary" type="button" @click="exportAudit()">导出 CSV</button>
@@ -933,12 +1290,13 @@
                     <select class="form-select" x-model="auditFilter.source"><option value="cli">cli</option><option value="">全部</option><option value="ui">ui</option></select>
                   </div>
                   <div class="col-md-4"><label class="form-label" for="audit-range">日期</label><input id="audit-range" class="form-control" readonly placeholder="选择日期范围" autocomplete="off"></div>
-                  <div class="col-md-10 d-flex align-items-end gap-2 flex-wrap">
-                    <button class="btn btn-outline-secondary" type="button" @click="setRange('1h')">1 小时</button>
-                    <button class="btn btn-outline-secondary" type="button" @click="setRange('24h')">24 小时</button>
-                    <button class="btn btn-outline-secondary" type="button" @click="setRange('168h')">7 天</button>
-                    <button class="btn btn-outline-secondary" type="button" @click="setRange('720h')">30 天</button>
+                  <div class="col-md-8 audit-range-options">
+                    <button class="btn btn-outline-secondary" type="button" :aria-pressed="auditFilter.since === '1h'" @click="setRange('1h')">1 小时</button>
+                    <button class="btn btn-outline-secondary" type="button" :aria-pressed="auditFilter.since === '24h'" @click="setRange('24h')">24 小时</button>
+                    <button class="btn btn-outline-secondary" type="button" :aria-pressed="auditFilter.since === '168h'" @click="setRange('168h')">7 天</button>
+                    <button class="btn btn-outline-secondary" type="button" :aria-pressed="auditFilter.since === '720h'" @click="setRange('720h')">30 天</button>
                     <button class="btn btn-primary" type="submit">筛选</button>
+                    <button class="btn btn-ghost-secondary" type="button" @click="resetAudit()">重置</button>
                   </div>
                 </form>
                 <p class="text-secondary mt-2 mb-0" x-text="auditSummary()"></p>
@@ -948,8 +1306,8 @@
               <div class="empty" x-show="audit.records.length === 0">
                 <div class="empty-ico" aria-hidden="true"></div>
                 <p class="empty-title">这个筛选下没有记录</p>
-                <p class="empty-subtitle text-secondary">默认只看命令行。查看网页中的命令、文件、历史、概况和终端连接记录，请把来源改成全部或 ui。</p>
-                <div class="empty-action"><button class="btn btn-primary" type="button" @click="showAllAudit()">查看全部来源</button></div>
+                <p class="empty-subtitle text-secondary">可以放宽时间范围，或清空条件查看全部来源。</p>
+                <div class="empty-action"><button class="btn btn-primary" type="button" @click="resetAudit()">清空筛选</button></div>
               </div>
               <div class="table-responsive" x-show="audit.records.length > 0">
                 <table :class="tableClass()">
@@ -1089,7 +1447,7 @@
                 <form class="card" @submit.prevent="runExec()">
                   <div class="card-header"><h3 class="card-title">执行命令</h3></div>
                   <div class="card-body">
-                    <p class="text-secondary">此入口执行命令策略并记录审计。网页中的文件、历史和概况操作也记录审计；交互终端记录连接事件，不记录输入内容。审计默认只显示命令行来源，可切换为全部或 ui。</p>
+                    <p class="text-secondary">此入口执行命令策略并记录审计。网页中的文件、历史和概况操作也记录审计；交互终端记录连接事件，不记录输入内容。在审计页将来源切换为 ui，可查看网页操作。</p>
                     <div class="row g-3">
                       <div class="col-md-4"><label class="form-label">主机</label>
                         <select class="form-select" x-model="exec.alias" required>
@@ -1569,15 +1927,39 @@
     <div class="modal modal-blur" tabindex="-1" role="dialog" aria-modal="true" x-show="dialog.text" :class="{ show: dialog.text, 'd-block': dialog.text }">
       <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
         <template x-if="textEdit">
-          <form class="modal-content" @submit.prevent="saveFileText()">
+          <form class="modal-content" @submit.prevent="reviewFileSave()">
             <div class="modal-header"><h5 class="modal-title" x-text="textEdit.name"></h5><button type="button" class="btn-close" aria-label="关闭编辑器" :disabled="textEdit.busy" @click="closeFileText()"></button></div>
             <div class="modal-body">
               <p class="small text-secondary text-break mb-2" x-text="textEdit.scope.alias + ' · ' + textEdit.path"></p>
+              <div class="editor-toolbar">
+                <div class="switcher" role="group" aria-label="编辑视图">
+                  <button type="button" :aria-pressed="editorView === 'edit'" @click="editMode('edit')">编辑</button>
+                  <button type="button" :aria-pressed="editorView === 'highlight'" @click="editMode('highlight')">语法预览</button>
+                  <button type="button" :aria-pressed="editorView === 'diff'" @click="editMode('diff')">本地差异</button>
+                </div>
+                <button type="button" class="plain-link" :disabled="textEdit.busy" @click="compareRemote()">对比远端</button>
+                <button type="button" class="plain-link" @click="copyDraft()">复制草稿</button>
+              </div>
               <label for="remote-file-text" class="visually-hidden">文件内容</label>
-              <textarea id="remote-file-text" class="form-control remote-text-editor" rows="16" x-model="textEdit.value" :readonly="!textEdit.writable || textEdit.busy" spellcheck="false" autocomplete="off"></textarea>
+              <textarea id="remote-file-text" x-show="editorView === 'edit'" class="form-control remote-text-editor" rows="16" x-model="textEdit.value" :readonly="!textEdit.writable || textEdit.busy" spellcheck="false" autocomplete="off"></textarea>
+              <div x-show="editorView === 'highlight'">
+                <small x-show="textEdit.value.length > 200000 || !editorLanguageName()">大文件或未识别的格式使用纯文本预览。</small>
+                <pre id="code-preview" class="code-preview"></pre>
+              </div>
+              <div x-show="editorView === 'diff' || editorView === 'remote'">
+                <div class="tool-row">
+                  <strong x-text="editorView === 'remote' ? '当前远端 → 本地草稿' : '打开时的内容 → 本地草稿'"></strong>
+                  <small x-text="editorChanges ? ('+' + editorChanges.added + ' / −' + editorChanges.removed) : '差异过大，无法完整预览'"></small>
+                </div>
+                <div class="editor-diff">
+                  <template x-for="(line,i) in (editorChanges ? editorChanges.rows : [])" :key="i">
+                    <div :class="line.type"><span x-text="line.old"></span><span x-text="line.next"></span><code x-text="line.text"></code></div>
+                  </template>
+                </div>
+              </div>
               <p class="small mt-2 mb-0" role="status" x-show="textEdit.message" x-text="textEdit.message"></p>
             </div>
-            <div class="modal-footer"><span class="text-secondary small me-auto">UTF-8 · 最大 5 MiB</span><button type="button" class="btn btn-outline-secondary" :disabled="textEdit.busy" @click="closeFileText()">关闭</button><button type="submit" class="btn btn-primary" x-show="textEdit.writable" :disabled="textEdit.busy || textEdit.uncertain || textEdit.value === textEdit.original">保存</button></div>
+            <div class="modal-footer"><span class="text-secondary small me-auto">UTF-8 · 最大 5 MiB</span><button type="button" class="btn btn-outline-secondary" :disabled="textEdit.busy" @click="closeFileText()">关闭</button><button type="submit" class="btn btn-primary" x-show="textEdit.writable" :disabled="textEdit.busy || textEdit.uncertain || textEdit.conflict || textEdit.value === textEdit.original" x-text="editorView === 'diff' ? '确认保存' : '查看差异并保存'"></button></div>
           </form>
         </template>
       </div>
@@ -1602,7 +1984,7 @@
       <div class="host-filter-summary"><span role="status" x-text="'匹配 ' + terminalHostMatches().length + ' / ' + catalog.hosts.length + ' 台 · 筛选可多选'"></span><button class="btn btn-sm btn-ghost-secondary" type="button" @click="clearHostFilters('terminal')" x-show="termFilter.query || termFilter.env.length || termFilter.group.length">清空筛选</button></div>
       <p class="host-picker-state" role="status" x-show="catalogLoading">正在更新主机列表…</p><p class="host-picker-error" role="alert" x-show="errors.hosts" x-text="errors.hosts"></p>
     </div>
-    <ul class="host-choice-list" aria-label="可选主机" :aria-busy="catalogLoading"><template x-for="h in terminalHostChoices()" :key="'host-choice-' + h.alias"><li><button type="button" class="host-choice" :aria-pressed="termAlias === h.alias" @click="chooseTerminalHost(h.alias)" :title="h.alias + ' · ' + h.env + ' · ' + h.user + '@' + h.host + ':' + h.port + ' · ' + (groupCaption(groupByName(h.group)) || h.group)"><span class="host-choice-info"><span class="host-choice-heading"><strong x-text="h.alias"></strong><span class="host-choice-env" x-text="h.env"></span></span><small x-text="h.user + '@' + h.host + ':' + h.port + ' · ' + (groupCaption(groupByName(h.group)) || h.group)"></small></span><span class="host-choice-mark" x-show="termAlias === h.alias">已选</span></button></li></template></ul>
+    <ul class="host-choice-list" aria-label="可选主机" :aria-busy="catalogLoading"><template x-for="h in terminalHostChoices()" :key="'host-choice-' + h.alias"><li><button type="button" class="host-choice" :aria-pressed="termAlias === h.alias" @click="chooseTerminalHost(h.alias)" :title="h.alias + ' · ' + h.env + ' · ' + hostAddress(h) + ' · ' + (groupCaption(groupByName(h.group)) || h.group)"><span class="host-choice-info"><span class="host-choice-heading"><strong x-text="h.alias"></strong><span class="host-choice-env" x-text="h.env"></span><small x-show="pinnedHosts.includes(h.alias)">已收藏</small><small x-show="h.terminalAllowed === false">终端受限</small></span><small x-text="hostAddress(h) + ' · ' + (groupCaption(groupByName(h.group)) || h.group)"></small></span><span class="host-choice-mark" x-show="termAlias === h.alias">已选</span></button></li></template></ul>
     <div class="host-picker-empty" x-show="!catalogLoading && !terminalHostMatches().length"><strong x-text="catalog.hosts.length ? '没有匹配的主机' : '还没有主机'"></strong><p x-text="catalog.hosts.length ? '试试其他关键词，或清空筛选。' : '先到主机页添加主机。'"></p><button type="button" class="btn btn-sm btn-outline-primary" x-show="catalog.hosts.length" @click="clearHostFilters('terminal')">清空筛选</button></div>
     <div class="host-picker-foot"><span x-text="'已显示 ' + terminalHostChoices().length + ' 台'"></span><button type="button" class="btn btn-sm btn-outline-secondary" x-show="terminalHostMatches().length > hostPickerLimit" @click="moreTerminalHosts()">显示更多</button><span class="host-picker-hint">选择不会自动连接或切换已有终端</span></div>
   </dialog>
@@ -1612,6 +1994,8 @@
   <script src="/xterm.js"></script>
   <script src="/xterm-addon-fit.js"></script>
   <script src="/xterm-addon-search.js"></script>
+  <script src="/editor-tools.min.js"></script>
+  <script src="/workbench.js"></script>
   <script src="/app.js"></script>
   <script src="/alpine-csp.min.js"></script>
 </body>

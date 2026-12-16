@@ -2,10 +2,10 @@ module github.com/jiamingZhao-zhao/ssh-cli
 
 go 1.26.0
 
-toolchain go1.27.2
+toolchain go1.27.5
 
 require (
-	github.com/pkg/sftp v1.13.7
+	github.com/pkg/sftp v1.13.13
 	github.com/spf13/cobra v1.8.1
 	github.com/zalando/go-keyring v0.2.6
 	golang.org/x/crypto v0.57.0

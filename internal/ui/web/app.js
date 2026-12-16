@@ -331,7 +331,7 @@ function paintNetChart(series) {
 function chartTheme() {
   const dark = document.documentElement.getAttribute("data-bs-theme") === "dark";
   return {
-    ink: dark ? "#f4f5f7" : "#1d2129",
+    ink: dark ? "#b6c3da" : "#63718a",
     grid: dark ? "rgba(244,245,247,0.14)" : "rgba(29,33,41,0.08)"
   };
 }
@@ -379,18 +379,20 @@ function paintOverview(ov, attempt) {
     data: {
       labels: days.map((d) => d.date),
       datasets: [
-        { label: "成功", data: days.map((d) => d.ok || 0), backgroundColor: "#36b37e", borderRadius: 6, stack: "a" },
-        { label: "拒绝", data: days.map((d) => d.denied || 0), backgroundColor: "#de350b", borderRadius: 6, stack: "a" },
-        { label: "其他", data: days.map((d) => d.other || 0), backgroundColor: "#ffab00", borderRadius: 6, stack: "a" }
+        { label: "成功", data: days.map((d) => d.ok || 0), backgroundColor: "#5277ed", borderRadius: 4, stack: "a" },
+        { label: "拒绝", data: days.map((d) => d.denied || 0), backgroundColor: "#ee6975", borderRadius: 4, stack: "a" },
+        { label: "其他", data: days.map((d) => d.other || 0), backgroundColor: "#f3b653", borderRadius: 4, stack: "a" }
       ]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { position: "bottom", labels: { color: theme.ink } } },
+      plugins: { legend: { display: false }, tooltip: { mode: "index", intersect: false } },
+      datasets: { bar: { maxBarThickness: 22, categoryPercentage: 0.8 } },
       scales: {
-        x: { stacked: true, ticks: { color: theme.ink }, grid: { color: theme.grid } },
-        y: { stacked: true, beginAtZero: true, ticks: { precision: 0, color: theme.ink }, grid: { color: theme.grid } }
+        x: { stacked: true, border: { display: false }, grid: { display: false },
+          ticks: { color: theme.ink, maxRotation: 0, maxTicksLimit: 7, callback: i => days[i].date.slice(5).replace("-", "/") } },
+        y: { stacked: true, beginAtZero: true, border: { display: false }, ticks: { maxTicksLimit: 5, precision: 0, color: theme.ink }, grid: { color: theme.grid } }
       }
     }
   });
@@ -400,11 +402,11 @@ function paintOverview(ov, attempt) {
       labels: ops.map((item) => item.op),
       datasets: [{
         data: ops.map((item) => item.count || 0),
-        backgroundColor: ["#0052cc", "#36b37e", "#ffab00", "#de350b", "#6554c0", "#00b8d9", "#5c6370", "#97a0af"],
+        backgroundColor: ["#5277ed", "#24b89a", "#f3b653", "#ee6975", "#8e78e9", "#46b7db", "#627698", "#a2b6cc"],
         borderWidth: 0
       }]
     },
-    options: { responsive: true, maintainAspectRatio: false, cutout: "62%", plugins: { legend: { position: "bottom", labels: { color: theme.ink } } } }
+    options: { responsive: true, maintainAspectRatio: false, cutout: "70%", spacing: 3, plugins: { legend: { position: "right", labels: { color: theme.ink, usePointStyle: true, pointStyle: "circle", boxWidth: 8, boxHeight: 8, padding: 12 } } } }
   });
 }
 
@@ -414,6 +416,7 @@ document.addEventListener("alpine:init", () => {
 
 function sshui() {
   return {
+    ...workbench(),
     view: "home",
     navOpen: false,
     navCollapsed: false,
@@ -425,6 +428,11 @@ function sshui() {
     density: "comfortable",
     catalog: { envs: [], groups: [], hosts: [], policies: [] },
     catalogLoading: false,
+    pinnedHosts: [],
+    quickQuery: "",
+    quickResults: [],
+    recentFailures: false,
+    activityMode: "days",
     hostFilter: { env: [], group: [] },
     termFilter: { env: [], group: [], query: "" },
     hostPickerOpen: false,
@@ -448,7 +456,6 @@ function sshui() {
       sessions: { page: 1, size: DEFAULT_PAGE_SIZE, jump: "" }
     },
     selected: {},
-    pickAll: false,
     tagDraft: {},
     tagBulk: {},
     dialog: { host: false, group: false, policy: false, env: false, batch: false, detail: false, proc: false, text: false, confirm: false },
@@ -540,7 +547,8 @@ function sshui() {
     detailText: "",
     overview: { days: [], ops: [] },
     titles: {
-      home: "概览",
+      monitor: "多机监控", diagnose: "服务诊断", commands: "常用命令", investigations: "Agent 排查",
+      home: "工作台概览",
       terminal: "终端",
       hosts: "主机",
       host: "主机详情",
@@ -557,6 +565,7 @@ function sshui() {
       settings: "设置"
     },
     viewAlias: {
+      monitor: "monitor", diagnose: "diagnose", commands: "commands", investigations: "investigations",
       "": "home",
       home: "home",
       terminal: "terminal",
@@ -582,6 +591,7 @@ function sshui() {
       this.policyForm = this.blankPolicy();
       this.envForm = this.blankEnv();
       this.applyStored();
+      this.initWorkbench();
       this.ensureSession().catch((err) => this.setError("home", err.message));
       document.querySelectorAll("label.form-label").forEach((label, i) => {
         const control = label.nextElementSibling;
@@ -611,9 +621,10 @@ function sshui() {
         const tag = (ev.target && ev.target.tagName || "").toLowerCase();
         if (tag === "input" || tag === "textarea" || tag === "select" || ev.target.isContentEditable) return;
         ev.preventDefault();
-        this.show("hosts");
+        const quick = this.is("home") && this.catalog.hosts.length;
+        if (!quick) this.show("hosts");
         setTimeout(() => {
-          const input = document.getElementById("host-search");
+          const input = document.getElementById(quick ? "quick-search" : "host-search");
           if (input) input.focus();
         }, 0);
       });
@@ -626,11 +637,12 @@ function sshui() {
       });
       document.addEventListener("visibilitychange", () => {
         if (document.hidden && this._endSplit) this._endSplit();
-        if (document.hidden) this.stopMetrics();
+        if (document.hidden) { this.stopMetrics(); this.stopMonitor(); }
         else if (this.view === "terminal") this.startMetrics();
       });
       window.addEventListener("beforeunload", (ev) => {
-        if (this.termTabs.some((tab) => tab.state === "connected") || this.transfers.some((t) => t.active) || this.execBusy || this.execUncertain || this.fileBusy || (this.fileAction && this.fileAction.uncertain) || this.batchBusy || this.batchUncertain) {
+        if ((this.textEdit && (this.textEdit.busy || this.textEdit.value !== this.textEdit.original)) ||
+            this.termTabs.some((tab) => tab.state === "connected") || this.transfers.some((t) => t.active) || this.execBusy || this.execUncertain || this.fileBusy || (this.fileAction && this.fileAction.uncertain) || this.batchBusy || this.batchUncertain) {
           ev.preventDefault(); ev.returnValue = "";
         }
       });
@@ -650,6 +662,7 @@ function sshui() {
       this.theme = this.draft.theme;
       this.density = this.draft.density;
       this.navCollapsed = !!prefs.navCollapsed;
+      this.pinnedHosts = Array.isArray(prefs.pinnedHosts) ? prefs.pinnedHosts.filter(name => typeof name === "string") : [];
       if (prefs.wsSide >= 220 && prefs.wsSide <= 460) this.ws.side = prefs.wsSide;
       if (prefs.wsLower >= 160 && prefs.wsLower <= 4096) this.ws.lower = prefs.wsLower;
       if (Number.isInteger(prefs.termFontSize) && prefs.termFontSize >= 12 && prefs.termFontSize <= 22) this.termFontSize = prefs.termFontSize;
@@ -768,6 +781,7 @@ function sshui() {
       if (this.hostPickerOpen && view !== "terminal") this.closeHostPicker();
       if (view === "host" && parsed.arg) this.currentHost = parsed.arg;
       this.view = view;
+      this.changeTool(view);
       this.navOpen = false;
       const hash = view === "host" && this.currentHost ? "#host/" + encodeURIComponent(this.currentHost) : "#" + view;
       if (location.hash !== hash) history.replaceState(null, "", hash);
@@ -985,6 +999,7 @@ function sshui() {
           }
           if (!res.ok || data.ok === false) {
             const err = new Error(friendlyError(data.error, res.statusText));
+            err.versionConflict = !!data.versionConflict;
             err.outcome = data.outcome || (res.status >= 400 && res.status < 500 ? "not_started" : "unknown");
             throw err;
           }
@@ -1007,6 +1022,10 @@ function sshui() {
         if (!this.catalog.envs) this.catalog.envs = [];
         if (!this.catalog.policies) this.catalog.policies = [];
         this.reconcileHostFilters();
+        const aliases = new Set(this.catalog.hosts.map(h => h.alias));
+        for (const alias of Object.keys(this.selected)) {
+          if (!aliases.has(alias)) delete this.selected[alias];
+        }
         this.syncTagDrafts();
         if (!this.exec.alias && this.catalog.hosts.length) this.exec.alias = this.catalog.hosts[0].alias;
         if (!this.termAlias && this.catalog.hosts.length) this.termAlias = this.catalog.hosts[0].alias;
@@ -1036,12 +1055,17 @@ function sshui() {
       this.setError("home", "");
       try {
         this.dash = await this.readJSON(await this.api("/api/dashboard"));
+        if (this.ops && this.dash.hmac) this.ops.hmac = this.dash.hmac;
         if (!this.dash.recent) this.dash.recent = [];
         if (!this.dash.failures) this.dash.failures = [];
         this.overview = await this.readJSON(await this.api("/api/audit/overview"));
         if (!this.overview.days) this.overview.days = [];
         if (!this.overview.ops) this.overview.ops = [];
-        paintOverview(this.overview);
+        this.$nextTick(() => {
+          if (!this.is("home")) return;
+          if (this.activityTotal()) paintOverview(this.overview);
+          else destroyCharts();
+        });
         await this.loadSessions();
       } catch (err) {
         this.setError("home", err.message);
@@ -1171,13 +1195,15 @@ function sshui() {
     async loadAudit() {
       this.setError("audit", "");
       try {
-        const data = await this.readJSON(await this.api("/api/audit?" + this.auditParams().toString()));
+        const params = this.auditParams();
+        const allCLI = params.get("source") === "cli" && params.size === 3; // source, page and pageSize
+        const data = await this.readJSON(await this.api("/api/audit?" + params.toString()));
         this.audit.records = data.records || [];
         this.audit.page = data.page || this.audit.page;
         this.audit.pageSize = data.pageSize || this.audit.pageSize;
         this.audit.total = data.total || 0;
         this.audit.stats = data.stats || {};
-        if ((this.auditFilter.source || "") === "cli") {
+        if (allCLI) {
           this.dash.auditCli = this.audit.total;
         }
       } catch (err) {
@@ -1235,9 +1261,10 @@ function sshui() {
       this.auditSetPage(page);
     },
 
-    showAllAudit() {
-      this.auditFilter.source = "";
-      this.searchAudit();
+    resetAudit() {
+      for (const key of Object.keys(this.auditFilter)) this.auditFilter[key] = "";
+      this.clearAuditCols();
+      this.setRange("");
     },
 
     clearAuditCols() {
@@ -1352,13 +1379,14 @@ function sshui() {
       if (this.termOpening) return;
       const name = String(alias || this.termAlias || "").trim();
       this.termAlias = name;
+      this.panel = "terminal";
       this.show("terminal");
       if (!name) {
         this.setError("terminal", "先选择一台主机。");
         return;
       }
       if (this.terminalBlocked(name)) {
-        this.setError("terminal", this.hostByAlias(name).terminalReason + "；请使用「执行」页发送受策略检查的命令。");
+        this.setError("terminal", this.terminalBlockMessage(name) + " 请选择受控执行。");
         return;
       }
       this.setError("terminal", "");
@@ -1369,31 +1397,30 @@ function sshui() {
       } finally { this.termOpening = false; }
     },
 
+    hasLiveTab(alias) {
+      return this.termTabs.some(tab => tab.alias === alias && tab.state === "connected");
+    },
+
     async focusTerminal(alias) {
       const name = String(alias || "").trim();
       if (!name) {
         this.show("terminal");
         return;
       }
-      const tabs = this.termTabs || [];
-      for (let i = 0; i < tabs.length; i++) {
-        if (tabs[i].alias === name) {
-          this.termAlias = name;
-          this.show("terminal");
-          this.showPane(tabs[i].id);
-          return;
-        }
+      const tab = this.termTabs.find(t => t.alias === name && t.state === "connected") ||
+        this.termTabs.find(t => t.alias === name && t.state === "connecting");
+      if (tab) {
+        this.termAlias = name;
+        this.panel = "terminal";
+        this.show("terminal");
+        this.showPane(tab.id);
+        return;
       }
       await this.openTerminal(name);
     },
 
-    async openLiveTerminal() {
-      const live = this.liveSessions();
-      if (live.length) {
-        await this.focusTerminal(live[0].alias);
-        return;
-      }
-      this.show("terminal");
+    hasSession(alias) {
+      return this.sessions.some(item => item && item.alias === alias);
     },
 
     liveSessions() {
@@ -1432,19 +1459,27 @@ function sshui() {
       term.loadAddon(fit);
       const search = typeof SearchAddon !== "undefined" ? new SearchAddon.SearchAddon({ highlightLimit: SEARCH_LIMIT }) : null;
       if (search) term.loadAddon(search);
-      term.open(pane);
+      const viewport = document.createElement("div");
+      viewport.className = "term-viewport";
+      pane.appendChild(viewport);
+      term.open(viewport);
       fit.fit();
       const app = this;
       const ordinal = 1 + this.termTabs.filter((t) => t.alias === alias).reduce((n, t) => Math.max(n, t.ordinal || 1), 0);
       const entry = { id: id, alias: alias, term: term, fit: fit, search: search, searchState: blankSearch(), pane: pane, ws: null, generation: 0, ready: false, input: [], inputBytes: 0, inputTimer: 0 };
       termMap.set(id, entry);
+      const activate = () => {
+        if (app.splitPeer === id && app.termActive !== id) app.showPane(id, false);
+      };
+      pane.addEventListener("pointerdown", activate);
+      pane.addEventListener("focusin", activate);
       if (search) entry.searchResults = search.onDidChangeResults((result) => {
         Object.assign(entry.searchState, { index: result.resultIndex, count: result.resultCount, found: result.resultCount > 0 });
         if (app.termActive === id) Object.assign(app.termSearch, entry.searchState);
       });
       this.termTabs.push({ id: id, alias: alias, ordinal: ordinal, busy: true, state: "connecting", error: "" });
       if (typeof ResizeObserver !== "undefined") {
-        entry.observer = new ResizeObserver(() => { if (app.termActive === id) app.fitActive(); });
+        entry.observer = new ResizeObserver(() => { if (app.termActive === id || app.splitPeer === id) app.fitActive(); });
         entry.observer.observe(pane);
       }
       term.onData((data) => app.queueTerminalInput(entry, data));
@@ -1717,11 +1752,11 @@ function sshui() {
       const previous = termMap.get(this.termActive), next = termMap.get(id);
       if (previous && previous.searchState) Object.assign(previous.searchState, this.termSearch);
       this.termSearch = Object.assign(blankSearch(), next && next.searchState);
+      if (id === this.splitPeer) this.splitPeer = this.termActive;
+      else if (this.splitPeer && this.splitRight === this.termActive) this.splitRight = id;
       this.termActive = id;
       this.setError("terminal", "");
-      termMap.forEach((entry) => {
-        entry.pane.classList.toggle("active", entry.id === id);
-      });
+      this.layoutPanes();
       this.fitActive(focus !== false);
       this.syncWorkspace();
       const reveal = () => {
@@ -1749,17 +1784,22 @@ function sshui() {
     },
 
     fitActive(focus) {
-      const entry = termMap.get(this.termActive);
+      this.fitPane(this.termActive, focus);
+      if (this.splitPeer) this.fitPane(this.splitPeer, false);
+    },
+
+    fitPane(id, focus) {
+      const entry = termMap.get(id);
       if (!entry) return;
       entry.focusAfterFit = focus === false ? false : (entry.focusAfterFit || !!focus);
       if (entry.fitTimer) clearTimeout(entry.fitTimer);
       entry.fitTimer = setTimeout(() => {
         entry.fitTimer = 0;
-        if (termMap.get(entry.id) !== entry || this.view !== "terminal" || !entry.pane.classList.contains("active") || !entry.pane.clientWidth || !entry.pane.clientHeight) return;
+        if (termMap.get(entry.id) !== entry || this.view !== "terminal" || !(entry.pane.classList.contains("active") || entry.id === this.splitPeer) || !entry.pane.clientWidth || !entry.pane.clientHeight) return;
         const size = entry.fit.proposeDimensions ? entry.fit.proposeDimensions() : null;
         if (!size || size.cols !== entry.term.cols || size.rows !== entry.term.rows) entry.fit.fit();
         const active = document.activeElement;
-        if (entry.focusAfterFit && !this.anyDialog() && entry.ready && (!active || !active.matches("input,textarea,select,[contenteditable='true']") || entry.pane.contains(active))) entry.term.focus();
+        if (entry.id === this.termActive && entry.focusAfterFit && !this.anyDialog() && entry.ready && (!active || !active.matches("input,textarea,select,[contenteditable='true']") || entry.pane.contains(active))) entry.term.focus();
         entry.focusAfterFit = false;
       }, 30);
     },
@@ -1783,9 +1823,12 @@ function sshui() {
         entry.pane.remove();
         termMap.delete(id);
       }
+      const remaining = this.splitPeer;
+      if (id === this.splitPeer || id === this.termActive) this.splitPeer = this.splitRight = "";
       this.termTabs = this.termTabs.filter((tab) => tab.id !== id);
+      if (id === remaining) { this.layoutPanes(); this.fitActive(false); }
       if (this.termActive === id) {
-        const next = this.termTabs[Math.min(Math.max(0, index), this.termTabs.length - 1)];
+        const next = this.termTabs.find(tab => tab.id === remaining) || this.termTabs[Math.min(Math.max(0, index), this.termTabs.length - 1)];
         if (next) this.showPane(next.id, !focusTab);
         else { this.termActive = ""; this.termSearch = blankSearch(); this.syncWorkspace(); }
       }
@@ -1822,6 +1865,7 @@ function sshui() {
 
     setTabState(id, state) {
       this.termTabs = this.termTabs.map((tab) => tab.id === id ? Object.assign({}, tab, { state: state, busy: false, failed: state === "connecting" || state === "connected" ? false : tab.failed }) : tab);
+      if (this.splitPeer) this.layoutPanes();
     },
 
     terminalTabState(tab) {
@@ -1946,6 +1990,19 @@ function sshui() {
       return null;
     },
 
+    terminalBlockMessage(alias) {
+      const host = this.hostByAlias(alias);
+      return "当前主机无法打开交互终端。" + ((host && host.terminalReason) || "");
+    },
+
+    selectWorkspaceTarget(alias) {
+      if (!this.hostByAlias(alias) || this.termTabs.length || this.workspaceLive()) return;
+      this.termAlias = alias;
+      this.onTermHost();
+      this.setError("terminal", "");
+      this.selectPanel("terminal");
+    },
+
     terminalBlocked(alias) {
       const host = this.hostByAlias(alias);
       return !!host && host.terminalAllowed === false;
@@ -1969,13 +2026,20 @@ function sshui() {
       return "--ws-side:" + side + "px;--ws-lower:min(" + lower + ", max(160px, calc(100vh - 180px)))";
     },
 
+    hostAddress(h) {
+      if (!h) return "";
+      const address = h.host || "";
+      const host = address.includes(":") && !address.startsWith("[") ? "[" + address + "]" : address;
+      return (h.user || "") + "@" + host + ":" + (h.port || 22);
+    },
+
     overviewAddr() {
       const alias = this.panelAlias();
       const live = this.workspaceLive() && this.metrics && this.metrics.alias === alias ? this.metrics : null;
-      if (live && live.address) return live.user + "@" + live.address + ":" + live.port;
+      if (live && live.address) return this.hostAddress({ user: live.user, host: live.address, port: live.port });
       const h = this.hostByAlias(alias);
       if (!h) return "选择主机后显示地址";
-      return (h.user || "") + "@" + (h.host || "") + ":" + (h.port || "");
+      return this.hostAddress(h);
     },
 
     overviewTitle() {
@@ -2846,6 +2910,7 @@ function sshui() {
           version: data.snapshot.version, crlf: original.includes("\r\n"), value, original: value,
           writable: !!data.writable && !mixed, busy: false, uncertain: false,
           message: mixed ? "文件有混合换行格式，当前只读。" : (data.writable ? "" : "当前策略或远端 SFTP 只允许查看这个文件。") };
+        this.editorView = "edit"; this.editorChanges = null;
         this.openDialog("text");
       } catch (error) {
         this.toast(error.message || "无法打开文本文件", "bad");
@@ -2854,7 +2919,7 @@ function sshui() {
 
     async saveFileText() {
       const editor = this.textEdit;
-      if (!editor || editor.busy || editor.uncertain || !editor.writable || editor.value === editor.original) return;
+      if (!editor || editor.busy || editor.conflict || editor.uncertain || !editor.writable || editor.value === editor.original) return;
       const guard = () => {
         if (this.textEdit !== editor || !this.fileScopeCurrent(editor.scope)) {
           const error = new Error("主机、连接或目录已变化，未保存。请保留编辑内容并重新打开。");
@@ -2876,10 +2941,15 @@ function sshui() {
         if (result.outcome !== "completed") throw new Error("未收到完整的保存结果");
         this.toast("已保存 · " + editor.name, "good");
         this.dialog.text = false;
-        this.textEdit = null;
+        this.textEdit = null; this.editorChanges = null;
         this.restoreDialogFocus();
         if (this.fileScopeCurrent(editor.scope)) this.refreshFiles();
       } catch (error) {
+        if (error.versionConflict) {
+          editor.conflict = true;
+          editor.message = "远端文件已更改，已阻止覆盖。请对比远端并保留草稿。";
+          return;
+        }
         editor.uncertain = error.outcome !== "not_started";
         editor.message = (error.message || "保存失败") + (editor.uncertain ? "；请先核对远端文件，再决定是否重试。" : "；编辑内容已保留。");
       } finally { editor.busy = false; }
@@ -2889,7 +2959,7 @@ function sshui() {
       const editor = this.textEdit;
       if (!editor || editor.busy) return;
       if (editor.writable && editor.value !== editor.original && !await this.askConfirm("关闭编辑器？本地编辑内容将被丢弃。")) return;
-      this.textEdit = null;
+      this.textEdit = null; this.editorChanges = null;
       this.dialog.text = false;
       this.restoreDialogFocus();
     },
@@ -3524,7 +3594,7 @@ function sshui() {
     workspaceSession() {
       const alias = this.panelAlias();
       if (!alias) return "未选择主机";
-      if (!this.workspaceLive()) return "未打开终端 · 点「打开」或「连接」后显示概况和文件";
+      if (!this.workspaceLive()) return "";
       const items = this.sessions || [];
       for (let i = 0; i < items.length; i++) {
         if (items[i].alias !== alias) continue;
@@ -4083,7 +4153,7 @@ function sshui() {
       this.operateOut = (snapshot ? snapshot.alias + " · " + snapshot.command + "\n" : "") + "exit " + data.exitCode + "\n" +
         (data.stdoutSuppressed ? (data.notice || "noDataOutflow: command output discarded") : (data.stdout || "") + (data.stderr || "")) +
         (data.truncated ? "\n[输出已截断，每路最多 64 KiB]" : "");
-      if (snapshot && this.exec.alias === snapshot.alias && this.exec.command === snapshot.command) {
+      if (snapshot && !snapshot.planDigest && this.exec.alias === snapshot.alias && this.exec.command === snapshot.command) {
         this.exec.command = ""; this.exec.confirm = "";
       }
       this.setError("operate", "");
@@ -4113,13 +4183,13 @@ function sshui() {
       this.setError("operate", "");
     },
 
-    async runExec() {
+    async runExec(planned) {
       if (this.execBusy || this.execUncertain) return;
       this.execBusy = true;
       this.setError("operate", "");
       this.operateOut = "";
       try {
-        const payload = {
+        const payload = planned ? { ...planned, operationId: operationID() } : {
           alias: this.exec.alias,
           command: this.exec.command,
           timeout: this.exec.timeout || this.draft.commandTimeout || "",
@@ -4188,8 +4258,14 @@ function sshui() {
       this.selected[alias] = !!checked;
     },
 
+    syncPageSelection(input) {
+      const page = this.filteredHosts();
+      const count = page.filter(h => this.selected[h.alias]).length;
+      input.checked = count > 0 && count === page.length;
+      input.indeterminate = count > 0 && count < page.length;
+    },
+
     togglePage(checked) {
-      this.pickAll = !!checked;
       for (const h of this.filteredHosts()) this.selected[h.alias] = !!checked;
     },
 
@@ -4369,6 +4445,13 @@ function sshui() {
       await this.loadOps();
     },
 
+    signatureLabel() {
+      const status = (this.dash.hmac || {}).status;
+      if (status === "ok") return "策略签名有效";
+      if (status === "unsigned") return "策略未签名";
+      return "检查策略签名";
+    },
+
     hmacText() {
       return hmacView(this.ops && this.ops.hmac, this.dash && this.dash.hmac).text;
     },
@@ -4465,6 +4548,78 @@ function sshui() {
       return (this.catalog.hosts || []).slice().sort((a, b) => String(a.alias).localeCompare(String(b.alias)));
     },
 
+    togglePin(alias) {
+      const pinned = this.pinnedHosts.includes(alias);
+      this.pinnedHosts = pinned ? this.pinnedHosts.filter(name => name !== alias) : [alias, ...this.pinnedHosts];
+      try { this.savePrefs({ pinnedHosts: this.pinnedHosts }); }
+      catch (err) { this.toast("浏览器无法保存收藏，本次打开期间仍有效。", "bad"); }
+    },
+
+    updateQuickResults() {
+      this.quickResults = this.quickHosts();
+    },
+
+    quickHosts() {
+      const idle = this.is("terminal") && !this.termTabs.length && !this.workspaceLive();
+      if (!this.is("home") && !idle) return [];
+      const query = this.is("home") ? this.quickQuery.trim().toLowerCase() : "";
+      const matches = this.catalog.hosts.filter(h => this.hostSearchMatches(h, query));
+      const active = this.liveSessions().map(item => item.alias);
+      const recent = (this.dash.recent || []).map(rec => rec.host);
+      const order = new Map();
+      for (const name of [...this.pinnedHosts, ...active, ...recent]) {
+        if (!order.has(name)) order.set(name, order.size);
+      }
+      const rank = h => {
+        if (query && h.alias.toLowerCase() === query) return -1;
+        return order.get(h.alias) ?? (order.size + (h.default ? 0 : 1));
+      };
+      return matches.sort((a, b) => rank(a) - rank(b) || a.alias.localeCompare(b.alias));
+    },
+
+    quickKey(ev) {
+      if (ev.isComposing || ev.keyCode === 229 || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (ev.key === "Escape") { this.quickQuery = ""; return; }
+      if (ev.key === "Enter" && this.quickQuery.trim()) {
+        const matches = this.quickHosts();
+        if (matches.length === 1 || (matches.length && matches[0].alias.toLowerCase() === this.quickQuery.trim().toLowerCase())) {
+          this.openHost(matches[0].alias);
+        } else if (matches.length) this.showQuickMatches();
+      }
+    },
+
+    showQuickMatches() {
+      this.clearHostFilters("hosts");
+      this.q.hosts = this.quickQuery.trim();
+      this.show("hosts");
+    },
+
+    startHostSetup() {
+      if (this.catalog.groups.length) this.openHostForm();
+      else this.openGroupForm();
+    },
+
+    // The execution page shares its target with the transfer forms. Do not
+    // silently redirect a draft or an operation awaiting verification.
+    openControlled(alias) {
+      if (!this.hostByAlias(alias)) return;
+      if (this.exec.alias !== alias) {
+        if (this.execBusy || this.execUncertain || this.exec.command || this.exec.confirm ||
+            this.uploadBusy || Array.from(document.querySelectorAll('div[data-view="operate"] input[name]')).some(input => input.value)) {
+          this.toast("未切换到 " + alias + "。请先在执行页处理 " + this.exec.alias + " 的草稿或待核验操作。", "bad");
+          this.show("operate");
+          return;
+        }
+        this.exec.alias = alias;
+        this.exec.allowOutflow = false;
+      }
+      this.show("operate");
+    },
+
+    activityTotal(key) {
+      return this.overview.days.reduce((sum, day) => sum + (key ? day[key] || 0 : (day.ok || 0) + (day.denied || 0) + (day.other || 0)), 0);
+    },
+
     hostFilterState(scope) { return scope === "terminal" ? this.termFilter : this.hostFilter; },
 
     hostMatches(h, scope, except) {
@@ -4472,6 +4627,10 @@ function sshui() {
       if (except !== "env" && f.env.length && !f.env.includes(h.env)) return false;
       if (except !== "group" && f.group.length && !f.group.includes(h.group)) return false;
       const q = String(scope === "terminal" ? f.query : this.q.hosts).trim().toLowerCase();
+      return this.hostSearchMatches(h, q);
+    },
+
+    hostSearchMatches(h, q) {
       if (!q) return true;
       const group = this.groupByName(h.group), env = (this.catalog.envs || []).find(e => e.name === h.env);
       return [h.alias, h.group, group && group.label, h.env, env && env.label, h.host, h.user, h.via, (h.tags || []).join(" ")].join(" ").toLowerCase().includes(q);
@@ -4497,13 +4656,13 @@ function sshui() {
       const f = this.hostFilterState(scope);
       f[kind] = !value ? [] : f[kind].includes(value) ? f[kind].filter(v => v !== value) : f[kind].concat(value);
       if (scope === "terminal") this.hostPickerFilterChanged();
-      else { this.pickAll = false; this.resetPage("hosts"); }
+      else { this.resetPage("hosts"); }
     },
 
     clearHostFilters(scope) {
       const f = this.hostFilterState(scope); f.env = []; f.group = [];
       if (scope === "terminal") { f.query = ""; this.hostPickerFilterChanged(); }
-      else { this.q.hosts = ""; this.pickAll = false; this.resetPage("hosts"); }
+      else { this.q.hosts = ""; this.resetPage("hosts"); }
     },
 
     reconcileHostFilters() {
@@ -4524,7 +4683,11 @@ function sshui() {
       return host ? [host.env, this.groupCaption(this.groupByName(host.group)) || host.group].join(" · ") : "按环境、分组查找";
     },
 
-    terminalHostMatches() { return this.sortedHosts().filter(h => this.hostMatches(h, "terminal")); },
+    terminalHostMatches() {
+      const pins = new Set(this.pinnedHosts);
+      const matches = this.sortedHosts().filter(h => this.hostMatches(h, "terminal"));
+      return pins.size ? matches.sort((a, b) => Number(pins.has(b.alias)) - Number(pins.has(a.alias))) : matches;
+    },
     terminalHostChoices() { return this.terminalHostMatches().slice(0, this.hostPickerLimit); },
 
     hostPickerFilterChanged() {

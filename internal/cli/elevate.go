@@ -56,7 +56,7 @@ func (a *App) elevateCmd() *cobra.Command {
 			return err
 		}
 		// Persist admission even when ordinary audit fail-closed mode is disabled.
-		if _, err := audit.Append(a.Dir, audit.Record{Op: audit.OpElevate, Host: h.Alias, Group: h.Group, Env: h.EnvName, Command: command, Reason: reason + "; ttl=" + duration.String(), Status: audit.StatusOK, HighRisk: true}); err != nil {
+		if _, err := audit.Append(a.Dir, audit.Record{AgentMode: a.AgentProfile, Op: audit.OpElevate, Host: h.Alias, Group: h.Group, Env: h.EnvName, Command: command, Reason: reason + "; ttl=" + duration.String(), Status: audit.StatusOK, HighRisk: true}); err != nil {
 			return exitcode.New(exitcode.Denied, "elevate audit unavailable: %s", err.Error())
 		}
 		ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt)
@@ -83,7 +83,7 @@ func (a *App) elevateCmd() *cobra.Command {
 		if err := confirmAlias("break-glass:"+args[0], false); err != nil {
 			return err
 		}
-		if _, err := audit.Append(a.Dir, audit.Record{Op: audit.OpElevate, Env: args[0], Status: audit.StatusOK, HighRisk: true, Reason: fmt.Sprintf("configure breakGlass enabled=%t maxTtl=%s", !disable, d)}); err != nil {
+		if _, err := audit.Append(a.Dir, audit.Record{AgentMode: a.AgentProfile, Op: audit.OpElevate, Env: args[0], Status: audit.StatusOK, HighRisk: true, Reason: fmt.Sprintf("configure breakGlass enabled=%t maxTtl=%s", !disable, d)}); err != nil {
 			return err
 		}
 		return config.Update(a.Dir, func(cfg *config.Config) error {

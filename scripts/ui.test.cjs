@@ -4,10 +4,10 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
-const source = readFileSync(join(__dirname, '../internal/ui/web/app.js'), 'utf8');
+const source = ['editor-tools.min.js', 'workbench.js', 'app.js'].map(file => readFileSync(join(__dirname, '../internal/ui/web', file), 'utf8')).join('\n');
 
 test('owned UI sources are strict UTF-8 and retain Chinese labels', () => {
-  for (const file of ['app.js', 'app.css', 'index.html']) {
+  for (const file of ['app.js', 'app.css', 'workbench.js', 'workbench.css', 'index.html']) {
     const bytes = readFileSync(join(__dirname, '../internal/ui/web', file));
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     assert.ok(!text.includes('\uFFFD'), file + ' contains a replacement character');
@@ -82,6 +82,129 @@ function hostFilterFixture() {
   };
   return f;
 }
+
+test('quick hosts prioritize exact aliases, pins, sessions and recent CLI records without stale names', () => {
+  const { app } = hostFilterFixture();
+  const saved = [];
+  app.savePrefs = value => saved.push(Array.from(value.pinnedHosts));
+  app.sessions = [{ alias: 'test-b' }];
+  app.dash.recent = [{ host: 'prod-a' }, { host: 'prod-a' }, { host: 'removed' }];
+  app.togglePin('dev-a');
+  const aliases = () => Array.from(app.quickHosts(), h => h.alias);
+  assert.deepEqual(aliases(), ['dev-a', 'test-b', 'prod-a', 'test-a']);
+  app.quickQuery = 'web';
+  assert.deepEqual(aliases(), ['prod-a', 'test-a']);
+  app.quickQuery = 'TEST-A';
+  assert.deepEqual(aliases(), ['test-a']);
+  app.view = 'terminal';
+  assert.equal(app.terminalHostChoices()[0].alias, 'dev-a');
+  assert.equal(aliases()[0], 'dev-a');
+  app.togglePin('dev-a');
+  assert.deepEqual(saved, [['dev-a'], []]);
+  assert.equal(aliases()[0], 'test-b');
+});
+
+test('quick search never connects on Enter and keeps batch selection when showing matches', () => {
+  const { app } = hostFilterFixture();
+  const visits = [];
+  app.show = page => visits.push(page);
+  app.openTerminal = () => assert.fail('search must not connect');
+  app.toggleHost('dev-a', true);
+  app.toggleHostFilter('hosts', 'env', 'dev');
+  app.quickQuery = 'web';
+  app.quickKey({key: 'Enter', isComposing: true});
+  assert.equal(visits.length, 0);
+  app.quickKey({key: 'Enter'});
+  assert.equal(app.hostTotal(), 2);
+  assert.match(app.hostSelectionSummary(), /1 台不在当前筛选中/);
+  app.quickQuery = '192.0.2.20';
+  app.quickKey({key: 'Enter'});
+  app.quickKey({key: 'Escape'});
+  assert.equal(app.quickQuery, '');
+  assert.deepEqual(visits, ['hosts', 'host/prod-a']);
+});
+
+test('page checkbox reflects only the currently displayed hosts', () => {
+  const { app } = hostFilterFixture();
+  const box = {};
+  app.toggleHost('test-a', true);
+  app.syncPageSelection(box);
+  assert.deepEqual(box, {checked: false, indeterminate: true});
+  app.toggleHostFilter('hosts', 'env', 'prod');
+  app.syncPageSelection(box);
+  assert.deepEqual(box, {checked: false, indeterminate: false});
+  app.togglePage(true);
+  app.syncPageSelection(box);
+  assert.deepEqual(box, {checked: true, indeterminate: false});
+  app.togglePage(false);
+  assert.deepEqual(Array.from(app.selectedAliases()), ['test-a']);
+});
+
+test('controlled execution opens a form, protecting drafts and pending operations on other hosts', () => {
+  const { app, sandbox } = hostFilterFixture();
+  app.show = page => assert.equal(page, 'operate');
+  app.toast = () => {};
+  app.exec.alias = 'test-a';
+  app.exec.allowOutflow = true;
+  app.postJSON = () => assert.fail('switching host must not execute');
+  sandbox.document.querySelectorAll = () => [{value: '/draft'}];
+  app.openControlled('prod-a');
+  assert.equal(app.exec.alias, 'test-a');
+  sandbox.document.querySelectorAll = () => [];
+  app.exec.command = 'draft';
+  app.openControlled('prod-a');
+  assert.equal(app.exec.alias, 'test-a');
+  app.exec.command = '';
+  app.execUncertain = true;
+  app.openControlled('prod-a');
+  assert.equal(app.exec.alias, 'test-a');
+  app.execUncertain = false;
+  app.openControlled('prod-a');
+  assert.equal(app.exec.alias, 'prod-a');
+  assert.equal(app.exec.allowOutflow, false);
+});
+
+test('quick terminal prefers a connected tab and restores the mobile terminal panel', async () => {
+  const { app } = hostFilterFixture();
+  const actions = [];
+  app.panel = 'files';
+  app.termTabs = [{alias:'test-b', state:'closed', id:'old'}, {alias:'test-b', state:'connected', id:'live'}];
+  app.show = name => actions.push(name);
+  app.showPane = id => actions.push(id);
+  app.openTerminal = alias => actions.push('open ' + alias);
+  await app.focusTerminal('test-b');
+  assert.equal(app.panel, 'terminal');
+  assert.deepEqual(actions, ['terminal', 'live']);
+  app.termTabs.pop();
+  await app.focusTerminal('test-b');
+  assert.equal(actions.at(-1), 'open test-b');
+});
+
+test('offline target selection changes only the pending host and formats IPv6 with an explicit port', () => {
+  const { app } = hostFilterFixture();
+  app.onTermHost = app.selectPanel = () => {};
+  app.selectWorkspaceTarget('prod-a');
+  assert.equal(app.termAlias, 'prod-a');
+  app.termTabs = [{alias:'test-b', id:'tab'}];
+  app.selectWorkspaceTarget('dev-a');
+  assert.equal(app.termAlias, 'prod-a');
+  assert.equal(app.hostAddress({host:'2001:db8::42', user:'dev', port:2222}), 'dev@[2001:db8::42]:2222');
+  assert.equal(app.hostAddress({host:'[::1]', user:'dev'}), 'dev@[::1]:22');
+});
+
+test('reset audit clears both the server filters and local columns in one request', () => {
+  const {app} = fixture();
+  Object.assign(app.auditFilter, {op:'exec', status:'denied', source:'cli', since:'24h'});
+  app.col.host = 'prod';
+  app.audit.page = 3;
+  let requests = 0;
+  app.loadAudit = () => requests++;
+  app.resetAudit();
+  assert.equal(app.audit.page, 1);
+  assert.equal(requests, 1);
+  assert.ok(Object.values(app.auditFilter).every(v => !v));
+  assert.ok(Object.values(app.col).every(v => !v));
+});
 
 test('host facets combine alternatives within each row and intersect environment, group and search', () => {
   const { app } = hostFilterFixture(); app.pages.hosts.page = 3;
@@ -1308,4 +1431,135 @@ test('a corrected policy restore phrase replaces the rejected phrase on retry', 
   app.api=async (url,options)=>{ const payload=JSON.parse(options.body);requests.push(payload);return payload.humanConfirm==='readonly' ? {status:200,ok:true,body:{ok:true}} : {status:409,ok:false,body:{needsConfirm:true,confirm:'readonly',error:'restore would widen'}}; };
   await app.postJSON('/api/policies/remove',{name:'readonly'});
   assert.equal(requests.length,3);assert.equal(requests[1].humanConfirm,'wrong');assert.equal(requests[2].humanConfirm,'readonly');
+});
+
+test('recipes persist only the template and require a current, allowed host plan', async () => {
+  const { app } = hostFilterFixture();
+  let saved, sent;
+  app.toast = () => {};
+  app.savePrefs = patch => { saved = JSON.stringify(patch); };
+  app.runExec = async plan => { sent = plan; };
+  app.chooseRecipe({ name: 'log', body: 'tail -n {{lines}} {{path}}' }, -1);
+  app.recipe.alias = 'test-a';
+  app.setRecipeArg('lines', '42');
+  app.setRecipeArg('path', '/tmp/sample.log');
+  app.saveRecipe();
+  assert.doesNotMatch(saved, /42|sample|test-a/);
+  let allowed = false;
+  app.postRead = async (path, body) => {
+    assert.equal(path, '/api/exec/preview');
+    assert.equal(body.command, 'tail -n 42 /tmp/sample.log');
+    return { planDigest: 'plan', hosts: [{alias:body.alias}], canExecute:allowed };
+  };
+  await app.previewRecipe(); await app.executeRecipe(); assert.equal(sent, undefined);
+  allowed = true;
+  await app.previewRecipe();
+  app.recipe.alias = 'test-b';
+  await app.executeRecipe(); assert.equal(sent, undefined);
+  await app.previewRecipe();
+  app.setRecipeArg('path', 'first; echo second');
+  await app.previewRecipe(); await app.executeRecipe();
+  assert.ok(app.recipe.error); assert.equal(sent, undefined);
+  app.setRecipeArg('path', '/tmp/sample.log');
+  await app.previewRecipe(); await app.executeRecipe();
+  assert.equal(sent.planDigest, 'plan');
+  assert.equal(sent.alias, 'test-b'); assert.equal(sent.allowOutflow, false);
+  assert.equal(app.recipe.preview, null);
+});
+
+test('monitor caps workers, isolates host failures and ignores canceled results', async () => {
+  const { app } = hostFilterFixture();
+  app.view = 'monitor';
+  app.catalog.hosts.forEach(h => app.toggleMonitor(h.alias));
+  const gate = deferred();
+  let calls = 0;
+  app.postRead = async (_, {alias}) => {
+    calls++;
+    await gate.promise;
+    if (alias === 'prod-a') throw Error('blocked');
+    return {alias, connected:true};
+  };
+  const pending = app.refreshMonitor();
+  assert.equal(calls, 3);
+  gate.resolve(); await pending;
+  assert.equal(calls, 4);
+  assert.equal(app.monitor.rows[2].error, 'blocked');
+  assert.equal(app.monitor.rows[3].metrics.alias, 'dev-a');
+  const meters = app.monitorMeters({disks:[{mount:'/',percent:'10%'},{mount:'/data',percent:'91%'}]});
+  assert.equal(meters[2].value, 91);
+  const second = app.refreshMonitor();
+  app.changeTool('home'); await second;
+  assert.equal(calls, 7);
+  assert.ok(app.monitor.rows.every(r => !r.metrics && !r.busy));
+});
+
+test('service diagnosis submits only the selected service and ignores canceled evidence', async () => {
+  const { app } = hostFilterFixture();
+  app.catalog.hosts[0].services = ['web'];
+  app.diagnosis.alias = 'test-a'; app.pickDiagnosisHost();
+  const gate = deferred();
+  let sent;
+  app.postRead = async (path, payload) => { sent = {path,payload}; return gate.promise; };
+  const request = app.diagnoseService();
+  assert.equal(sent.path, '/api/services/diagnose');
+  assert.deepEqual({...sent.payload}, {alias:'test-a', name:'web', offset:'+08:00'});
+  app.changeTool('home');
+  gate.resolve({report:{unit:'web.service'}}); await request;
+  assert.equal(app.diagnosis.report, null);
+});
+
+test('timeline respects agent, host, actor and inactivity boundaries in newest-first pages', () => {
+  const { sandbox } = fixture();
+  const step = {actor:'a', host:'h', env:'dev', agent_mode:true, status:'ok'};
+  const groups = sandbox.groupInvestigations([{}, {host:'b'}, {actor:'b'}, {agent_mode:false}, {status:'denied'}, {}]
+    .map((change, i) => ({...step, id:String(i), ...change, time:new Date(1800000000000 - (i === 5 ? 21 : i)*60000).toISOString()})));
+  assert.equal(groups.length, 5);
+  assert.deepEqual(Array.from(groups[0].steps, s => s.id), ['4','0']);
+  assert.equal(groups[0].issues, 1);
+});
+
+test('split terminals keep physical order on focus and collapse after closing either tab', () => {
+  for (const id of ['t','u']) {
+    const { app, sandbox } = terminalFixture();
+    app.termTabs.push({id:'u',alias:'b',state:'connected'});
+    vm.runInContext("termMap.set('u', {...entry, id:'u', alias:'b'})", sandbox);
+    app.splitTerminal('u');
+    app.showPane('u', false);
+    assert.equal(app.splitRight, 'u'); assert.equal(app.splitPeer, 't');
+    app.closeTab(id);
+    assert.equal(app.splitPeer, ''); assert.equal(app.splitRight, '');
+    assert.equal(app.termActive, id === 't' ? 'u' : 't');
+  }
+});
+
+test('editor handles bounded diffs and escapes untrusted syntax preview text', () => {
+  const { sandbox } = fixture();
+  const diff = sandbox.editorDiff('a\nb\nc\n', 'a\nB\nc');
+  assert.equal(diff.added, 2); assert.equal(diff.removed, 2);
+  assert.match(diff.rows.at(-1).text, /无结尾换行/);
+  assert.equal(sandbox.editorDiff('a'.repeat(1000001), ''), null);
+  assert.equal(sandbox.editorLanguage('constructor'), '');
+  const html = sandbox.EditorTools.highlight('<img src="file">', 'xml');
+  assert.ok(!html.includes('<img')); assert.match(html, /&lt;/);
+});
+
+test('review never writes, conflicts keep the draft and remote comparisons never rebase it', async () => {
+  const { app } = fixture();
+  app.textEdit = {scope:{alias:'test-a'}, fingerprint:'host', version:'base', path:'/tmp/f', writable:true, original:'old', value:'draft'};
+  app.fileScopeCurrent = () => true;
+  let writes = 0;
+  app.postJSON = async path => {
+    if (path === '/api/files/text') return {fingerprint:'host',snapshot:{content:'new',version:'changed'}};
+    writes++;
+    throw Object.assign(Error('conflict'), {versionConflict:true});
+  };
+  await app.reviewFileSave();
+  assert.equal(writes, 0); assert.equal(app.editorView, 'diff');
+  await app.reviewFileSave();
+  assert.equal(app.textEdit.conflict, true);
+  await app.compareRemote();
+  assert.equal(app.editorView, 'remote'); assert.match(app.editorChanges.rows[0].text, /new/);
+  await app.saveFileText();
+  assert.equal(writes, 1); assert.equal(app.textEdit.version, 'base');
+  assert.equal(app.textEdit.value, 'draft');
 });

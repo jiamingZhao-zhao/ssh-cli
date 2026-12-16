@@ -39,12 +39,13 @@ type diagnoseLog struct {
 }
 
 type diagnoseReport struct {
-	Host       string `json:"host"`
-	Env        string `json:"env"`
-	Service    string `json:"service"`
-	Unit       string `json:"unit"`
-	Registered bool   `json:"registered"`
-	Systemd    struct {
+	AuditWarning bool   `json:"auditWarning,omitempty"`
+	Host         string `json:"host"`
+	Env          string `json:"env"`
+	Service      string `json:"service"`
+	Unit         string `json:"unit"`
+	Registered   bool   `json:"registered"`
+	Systemd      struct {
 		diagnoseEvidence
 		State *systemdServiceSnapshot `json:"state,omitempty"`
 	} `json:"systemd"`
@@ -128,6 +129,31 @@ func (a *App) serviceDiagnoseCmd() *cobra.Command {
 	return cmd
 }
 
+// UI requests have isolated state. Only the configured service name (or an
+// explicit unit stem) and log timestamp offset come from the browser.
+func diagnoseForUI(ctx context.Context, dir string, host config.ResolvedHost, eff guard.Effective, name, offset string) (any, error) {
+	loc, err := logZone(offset)
+	if err != nil {
+		return nil, err
+	}
+	key, svc, registered := lookupService(host.Host, name)
+	if registered {
+		name = key
+	}
+	unit := name
+	if !strings.HasSuffix(unit, ".service") {
+		unit += ".service"
+	}
+	if !config.ValidName(name) || !logName.MatchString(unit) || strings.HasSuffix(unit, "@.service") {
+		return nil, fmt.Errorf("invalid systemd service name")
+	}
+	var auditWarning bool
+	app := &App{Dir: dir, OperationContext: ctx, uiAuditWarning: &auditWarning, MaxLineBytes: 4096, MaxOutputBytes: 128 << 10, Out: io.Discard, Err: io.Discard}
+	report, _ := app.diagnoseService(planned{host: host, eff: eff}, name, unit, svc, loc, time.Now())
+	report.AuditWarning = auditWarning
+	return report, nil
+}
+
 func diagnoseLimit(value, maximum int) int {
 	if value <= 0 || value > maximum {
 		return maximum
@@ -138,6 +164,9 @@ func diagnoseLimit(value, maximum int) int {
 // Each fixed query is admitted and audited independently. An unavailable
 // probe must not turn into an empty result or suppress unrelated evidence.
 func (a *App) diagnoseProbe(p planned, command string, systemd bool) (commandOutput, diagnoseEvidence, int) {
+	if a.OperationContext != nil && a.OperationContext.Err() != nil {
+		return commandOutput{}, diagnoseEvidence{diagnoseUnavailable, "diagnosis interrupted"}, exitcode.Connect
+	}
 	meta := a.auditMeta(audit.OpService, command, "", "")
 	if systemd {
 		// Exact fixed systemctl show command, using the same status capability
