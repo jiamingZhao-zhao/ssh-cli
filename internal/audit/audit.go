@@ -84,6 +84,7 @@ type Record struct {
 	HighRisk       bool   `json:"high_risk"`
 	DeniedByPolicy bool   `json:"denied_by_policy"`
 	Reason         string `json:"reason,omitempty"`
+	AgentMode      bool   `json:"agent_mode,omitempty"`
 	Actor          string `json:"actor,omitempty"`
 	// Source is cli or ui. It is assigned by the process that performed the
 	// operation. Callers must not copy it from a request body.

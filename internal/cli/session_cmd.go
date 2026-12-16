@@ -198,13 +198,14 @@ func (a *App) sessionRunCommands(commands []string, idleRaw, maxRaw string, allo
 
 func (a *App) auditSession(h config.ResolvedHost, reason, status string) {
 	_, _ = audit.Append(a.Dir, audit.Record{
-		Op:     audit.OpSession,
-		Host:   h.Alias,
-		Group:  h.Group,
-		Env:    h.EnvName,
-		Status: status,
-		Reason: reason,
-		Actor:  audit.Actor(),
-		Source: audit.SourceCLI,
+		AgentMode: a.AgentProfile,
+		Op:        audit.OpSession,
+		Host:      h.Alias,
+		Group:     h.Group,
+		Env:       h.EnvName,
+		Status:    status,
+		Reason:    reason,
+		Actor:     audit.Actor(),
+		Source:    audit.SourceCLI,
 	})
 }

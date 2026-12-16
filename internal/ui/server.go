@@ -73,6 +73,7 @@ func (s *service) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/files/change", s.fileChangeAPI)
 	mux.HandleFunc("POST /api/files/text", s.fileTextAPI)
 	mux.HandleFunc("POST /api/files/text/save", s.fileTextAPI)
+	mux.HandleFunc("POST /api/services/diagnose", s.serviceDiagnosisAPI)
 	mux.HandleFunc("POST /api/metrics", s.metricsAPI)
 	mux.HandleFunc("POST /api/metrics/proc", s.procDetailAPI)
 	mux.HandleFunc("POST /api/upload", s.uploadAPI)
@@ -136,7 +137,7 @@ func newService(dir string, allowRemote bool, bearer string) *service {
 
 // Serve listens until ctx is cancelled, then shuts the server down.
 // The UI process owns the session pool. Cancel closes every session it still holds.
-func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer string) error {
+func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer string, diagnose DiagnoseFunc) error {
 	policyhmac.Install()
 	confirmgate.Install()
 	if err := audit.Maintain(dir); err != nil {
@@ -148,6 +149,7 @@ func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer strin
 	policyhmac.Install()
 	confirmgate.Install()
 	s := newService(dir, allowRemote, bearer)
+	s.diagnose = diagnose
 	defer s.closeSockets()
 	loopCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -176,6 +178,8 @@ func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer strin
 }
 
 type service struct {
+	diagnose        DiagnoseFunc
+	diagnosing      bool
 	dir             string
 	allowRemote     bool
 	bearer          string
@@ -266,6 +270,7 @@ func (s *service) catalog(w http.ResponseWriter, r *http.Request) {
 		ProtectedPaths []string `json:"protectedPaths,omitempty"`
 	}
 	type hostView struct {
+		Services        []string `json:"services,omitempty"`
 		Alias           string   `json:"alias"`
 		Group           string   `json:"group"`
 		Env             string   `json:"env"`
@@ -328,6 +333,10 @@ func (s *service) catalog(w http.ResponseWriter, r *http.Request) {
 				view.TerminalReason = decisionText(decision)
 			}
 		}
+		for name := range h.Host.Services {
+			view.Services = append(view.Services, name)
+		}
+		sort.Strings(view.Services)
 		fillRules(&view.Allow, &view.AllowSet, &view.Deny, &view.Confirm, h.Host.Allow, h.Host.Deny, h.Host.Confirm)
 		hosts = append(hosts, view)
 	}
@@ -496,12 +505,13 @@ func (s *service) removeHost(w http.ResponseWriter, r *http.Request) {
 func filterFromQuery(r *http.Request) (audit.Filter, error) {
 	q := r.URL.Query()
 	f := audit.Filter{
-		Hosts:  splitCSV(q.Get("host")),
-		Groups: splitCSV(q.Get("group")),
-		Env:    strings.TrimSpace(q.Get("env")),
-		Status: strings.TrimSpace(q.Get("status")),
-		Op:     strings.TrimSpace(q.Get("op")),
-		Source: strings.TrimSpace(q.Get("source")),
+		Hosts:     splitCSV(q.Get("host")),
+		Groups:    splitCSV(q.Get("group")),
+		Env:       strings.TrimSpace(q.Get("env")),
+		Status:    strings.TrimSpace(q.Get("status")),
+		Op:        strings.TrimSpace(q.Get("op")),
+		AgentOnly: q.Get("agentMode") == "1",
+		Source:    strings.TrimSpace(q.Get("source")),
 	}
 	if f.Source != "" && !audit.ValidSource(f.Source) {
 		return audit.Filter{}, fmt.Errorf("invalid source")

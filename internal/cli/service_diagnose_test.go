@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/audit"
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/config"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/exitcode"
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/guard"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/sshtest"
 )
 
@@ -160,6 +165,33 @@ func TestServiceDiagnoseCLI(t *testing.T) {
 					t.Fatalf("leaked %q", secret)
 				}
 			}
+			if tc.name == "observed" || tc.noData {
+				cfg, err := config.Load(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				selected, ok := cfg.Find("box")
+				if !ok {
+					t.Fatal("fixture missing")
+				}
+				eff, err := guard.Resolve(cfg, selected, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := diagnoseForUI(context.Background(), dir, selected, eff, "gateway", "+08:00")
+				if err != nil {
+					t.Fatal(err)
+				}
+				report := result.(diagnoseReport)
+				data, err := json.Marshal(report)
+				if err != nil || report.Systemd.Status != tc.stateStatus || report.Logs.Status != tc.logStatus || strings.Contains(string(data), "private-fixture") || strings.Contains(string(data), "raw-marker") || strings.Contains(string(data), "latestException") != tc.wantException || srv.Sessions() != 2*tc.calls {
+					t.Fatalf("invalid UI diagnosis %s (sessions %d)", data, srv.Sessions())
+				}
+				logs, err := audit.ListNewest(dir, audit.Filter{Source: audit.SourceUI}, 10)
+				if err != nil || len(logs) != 3 || logs[0].AgentMode || logs[0].Host != "box" {
+					t.Fatalf("unexpected diagnosis audit %+v %v", logs, err)
+				}
+			}
 			if tc.name == "observed" {
 				c, h, e := run("", "service", "diagnose", "-H", "box", "--env", env, "gateway")
 				if c != 0 || !strings.Contains(h, "TCP port 8080: listening") || !strings.Contains(h, "Latest match") {
@@ -171,3 +203,24 @@ func TestServiceDiagnoseCLI(t *testing.T) {
 }
 
 func diagnoseBool(v bool) *bool { return &v }
+
+func TestAgentAuditFilter(t *testing.T) {
+	app := &App{Dir: t.TempDir(), Err: io.Discard}
+	rec := audit.Record{Host: "test", Op: audit.OpExec, Status: audit.StatusOK}
+	if err := app.commitAudit(rec, false); err != nil {
+		t.Fatal(err)
+	}
+	app.AgentProfile = true
+	rec.Host = "agent"
+	if err := app.queryCopy(context.Background()).commitAudit(rec, false); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := audit.QueryPage(app.Dir, audit.Filter{Source: audit.SourceCLI, AgentOnly: true}, 1, 100)
+	if err != nil || rows.Total != 1 || rows.Records[0].Host != "agent" {
+		t.Fatalf("filtered records %+v %v", rows, err)
+	}
+	all, err := audit.QueryPage(app.Dir, audit.Filter{Source: audit.SourceCLI}, 1, 100)
+	if err != nil || all.Total != 2 {
+		t.Fatalf("unfiltered records %+v %v", all, err)
+	}
+}

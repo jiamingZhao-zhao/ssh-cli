@@ -47,6 +47,7 @@ type App struct {
 	AutoDaemon       bool
 	RequestAuto      bool
 	AgentProfile     bool
+	uiAuditWarning   *bool // Set only on the isolated UI diagnosis request.
 	Direct           bool
 	logOutput        *logOutputOptions
 	daemonAdmission  chan struct{}

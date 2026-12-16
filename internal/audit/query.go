@@ -19,16 +19,17 @@ import (
 // Filter selects records. Zero values do not constrain.
 // Until is exclusive. Since is inclusive.
 type Filter struct {
-	Hosts    []string
-	Groups   []string
-	Env      string
-	Status   string
-	Op       string
-	Source   string
-	Since    time.Time
-	Until    time.Time
-	HasSince bool
-	HasUntil bool
+	AgentOnly bool
+	Hosts     []string
+	Groups    []string
+	Env       string
+	Status    string
+	Op        string
+	Source    string
+	Since     time.Time
+	Until     time.Time
+	HasSince  bool
+	HasUntil  bool
 }
 
 // List scans JSONL files in chronological order and calls fn for each match.
@@ -396,6 +397,9 @@ func matchFields(rec Record, f Filter) bool {
 		return false
 	}
 	if f.Op != "" && rec.Op != f.Op {
+		return false
+	}
+	if f.AgentOnly && !rec.AgentMode {
 		return false
 	}
 	if f.Source != "" && rec.Source != f.Source {

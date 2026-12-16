@@ -94,7 +94,7 @@ func (s *service) fileTextAPI(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "needsConfirm": true, "confirm": host.Alias, "error": confirm.Error(), "outcome": "not_started"})
 		case errors.Is(err, transfer.ErrTextChanged):
 			s.writeAudit(w, host, op, command, remote, "", audit.StatusError, 1, err.Error(), err.Error(), false, started)
-			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "outcome": "not_started"})
+			writeJSON(w, http.StatusConflict, map[string]any{"ok": false, "versionConflict": true, "error": err.Error(), "outcome": "not_started"})
 		default:
 			s.writeAudit(w, host, op, command, remote, "", audit.StatusError, 1, err.Error(), err.Error(), false, started)
 			writeFileChangeError(w, err, outcome)
