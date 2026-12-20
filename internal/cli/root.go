@@ -19,6 +19,7 @@ import (
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/exitcode"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/guard"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/policyhmac"
+	"github.com/jiamingZhao-zhao/ssh-cli/internal/snapshot"
 	"github.com/jiamingZhao-zhao/ssh-cli/internal/version"
 )
 
@@ -46,6 +47,7 @@ type App struct {
 	UseDaemon        bool
 	AutoDaemon       bool
 	RequestAuto      bool
+	TaskID           string
 	AgentProfile     bool
 	uiAuditWarning   *bool // Set only on the isolated UI diagnosis request.
 	Direct           bool
@@ -107,16 +109,32 @@ func Execute(args []string, in io.Reader, out, errw io.Writer) int {
 		return int(silent)
 	}
 	code := exitcode.From(err)
+	var failure *snapshot.CaptureFailure
+	errors.As(err, &failure)
 	if a.JSON {
 		enc := json.NewEncoder(out)
 		enc.SetEscapeHTML(false)
 		body := map[string]any{"ok": false, "error": err.Error(), "code": code, "guidance": errorGuidance(code, err.Error())}
+		if failure != nil {
+			body["capture"] = failure
+			switch failure.Stage {
+			case "no_data":
+				body["guidance"] = guidance{"snapshot_no_data", "No sample saved. Review capture.gaps before considering another check."}
+			case "save", "storage_check":
+				body["guidance"] = guidance{"snapshot_storage", "Check snapshot list, storage capacity and permissions before retrying."}
+			case "audit":
+				body["guidance"] = guidance{"snapshot_audit", "Check audit storage before taking a new sample."}
+			}
+		}
 		if len(a.PolicyDenials) > 0 {
 			body["denials"] = a.PolicyDenials
 		}
 		_ = enc.Encode(body)
 	} else {
 		fmt.Fprintf(errw, "error: %s\n", err.Error())
+		if failure != nil {
+			printSnapshotGaps(errw, "", snapshot.Report{Gaps: failure.Gaps})
+		}
 	}
 	return code
 }
@@ -171,6 +189,9 @@ import ssh-ops reads a local YAML or JSON inventory. The localhost UI edits the 
 			if a.AgentProfile {
 				a.JSON = true
 			}
+			if cmd.Flags().Changed("task-id") && !audit.ValidTaskID(a.TaskID) {
+				return exitcode.New(exitcode.Usage, "--task-id must be 1-64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit")
+			}
 			if a.MaxLineBytes < 0 || a.MaxOutputBytes < 0 {
 				return exitcode.New(exitcode.Usage, "output limits must be non-negative")
 			}
@@ -204,12 +225,21 @@ import ssh-ops reads a local YAML or JSON inventory. The localhost UI edits the 
 			}
 			a.Dir = dir
 			switch cmd.Name() {
-			case "exec", "status", "check", "logs", "upload", "download", "relay", "service", "diagnose", "keys", "run":
+			case "take", "exec", "status", "check", "logs", "upload", "download", "relay", "service", "diagnose", "keys", "run":
 				if err := audit.Preflight(dir, audit.SourceCLI, cmd.CommandPath()); err != nil {
 					return exitcode.New(exitcode.Denied, "audit unavailable; operation not started: %s", err.Error())
 				}
 			}
-			if cmd.Parent() == nil || cmd.Parent().Name() != "audit" {
+			localReview := cmd.CommandPath() == "ssh-cli service list" || cmd.CommandPath() == "ssh-cli service coverage"
+			if parent := cmd.Parent(); parent != nil {
+				switch parent.Name() {
+				case "audit", "task":
+					localReview = true
+				case "snapshot":
+					localReview = cmd.Name() != "take"
+				}
+			}
+			if !localReview {
 				if err := audit.Maintain(dir); err != nil {
 					return exitcode.New(exitcode.Denied, "audit: %s", err.Error())
 				}
@@ -223,6 +253,7 @@ import ssh-ops reads a local YAML or JSON inventory. The localhost UI edits the 
 	f := root.PersistentFlags()
 	f.StringVar(&a.ConfigFlag, "config", "", "config directory (default: SSH_CLI_HOME, else %APPDATA%\\ssh-cli or ~/.config/ssh-cli)")
 	f.BoolVar(&a.JSON, "json", false, "print JSON on stdout")
+	f.StringVar(&a.TaskID, "task-id", "", "correlate CLI operation audits or filter audit list by label (1-64 letters/digits/._-, no secrets)")
 	f.BoolVar(&a.AgentProfile, "agent-mode", false, "JSON diagnostics with bounded output, 30s exec timeout and automatic readonly connection reuse")
 	f.BoolVar(&a.Direct, "direct", false, "use direct SSH even in the Agent profile")
 	f.BoolVar(&a.RequestAuto, "auto-daemon", false, "start/reuse the local daemon for non-confirming readonly queries (180s idle exit)")
@@ -265,6 +296,8 @@ import ssh-ops reads a local YAML or JSON inventory. The localhost UI edits the 
 		a.relayCmd(),
 		a.policyCmd(),
 		a.auditCmd(),
+		a.taskCmd(),
+		a.snapshotCmd(),
 		a.uiCmd(),
 		a.updateCmd(),
 		a.versionCmd(),

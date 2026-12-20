@@ -33,6 +33,7 @@
             <li class="nav-item"><a class="nav-link" href="#terminal" title="终端" data-view="terminal" :class="{ active: is('terminal') }" @click.prevent="show('terminal')"><span class="nav-link-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg></span><span class="nav-link-title">终端</span><span class="badge bg-blue-lt ms-auto" x-text="termTabs.length"></span></a></li>
             <li class="nav-item"><a class="nav-link" href="#monitor" title="多机监控" data-view="monitor" :class="{ active: is('monitor') }" @click.prevent="show('monitor')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span><span class="nav-link-title">多机监控</span></a></li>
             <li class="nav-item"><a class="nav-link" href="#diagnose" title="服务诊断" data-view="diagnose" :class="{ active: is('diagnose') }" @click.prevent="show('diagnose')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.5M7 16.5h.5"/></svg></span><span class="nav-link-title">服务诊断</span></a></li>
+            <li class="nav-item"><a class="nav-link" href="#snapshots" title="快照对比" data-view="snapshots" :class="{ active: is('snapshots') }" @click.prevent="show('snapshots')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7v14H3zM14 5h7v14h-7z"/></svg></span><span class="nav-link-title">快照对比</span></a></li>
             <li class="nav-item"><a class="nav-link" href="#commands" title="常用命令" data-view="commands" :class="{ active: is('commands') }" @click.prevent="show('commands')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 3 6 6.5 1-4.7 4.5 1.1 6.5-5.9-3-5.9 3 1.1-6.5L2.5 10 9 9z"/></svg></span><span class="nav-link-title">常用命令</span></a></li>
             <li class="nav-item"><a class="nav-link" href="#investigations" title="Agent 排查" data-view="investigations" :class="{ active: is('investigations') }" @click.prevent="show('investigations')"><span class="nav-link-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 11h8m-8 5h5"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></span><span class="nav-link-title">Agent 排查</span></a></li>
             <li class="nav-section" aria-hidden="true">资源管理</li>
@@ -59,6 +60,7 @@
         <div class="container-xl">
           <div class="workbench-heading">
             <h2 class="page-title" x-text="pageTitle()"></h2>
+            <button type="button" x-show="is('investigations')" class="btn btn-primary" :disabled="!catalog.hosts.length" @click="openTask(historyLog.alias)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>新建排查计划</button>
             <div class="heading-tools" x-show="is('home')">
               <button class="signature" type="button" :aria-label="signatureLabel()" @click="show('bundle')" x-show="dash.hmac && dash.hmac.status" :class="{ 'is-valid': dash.hmac && dash.hmac.status === 'ok' }" :title="hmacText()">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6q0 6 8 9 8-3 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span x-text="signatureLabel()"></span>
@@ -126,12 +128,123 @@
                       </div>
                     </template>
                     <div class="tool-row snapshot-foot">
+                      <button class="plain-link" type="button" @click="openSnapshots(row.alias)">对比</button>
                       <small x-text="row.at ? '采样 ' + row.at : ''"></small>
                       <button class="plain-link" type="button" @click="openDiagnosis(row.alias)">诊断服务 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
                     </div>
                   </article>
                 </template>
               </div>
+            </div>
+          </div>
+
+          <div x-show="is('snapshots')" data-view="snapshots" class="tool-content">
+            <section class="card tool-form">
+              <div class="tool-row"><h3>采集快照</h3><small x-text="'本机已存 ' + samples.items.length + ' / 200'"></small></div>
+              <form class="diagnose-fields sample-capture" @submit.prevent="captureSample()">
+                <label><span class="form-label">主机</span>
+                  <select class="form-select" x-model="samples.alias" :disabled="samples.busy || samples.loading" @change="sampleTargetChanged(true)">
+                    <option value="">全部历史记录</option>
+                    <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" :selected="samples.alias === h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
+                  </select>
+                </label>
+                <label><span class="form-label">检查范围</span>
+                  <select class="form-select" x-model="samples.service" :disabled="samples.busy || samples.loading || !sampleServices().length" @change="sampleTargetChanged(false)">
+                    <option value="">主机资源</option>
+                    <template x-for="svc in sampleServices()" :key="svc"><option :value="svc" :selected="samples.service === svc" x-text="'主机 + ' + svc"></option></template>
+                  </select>
+                </label>
+                <label><span class="form-label">日志时区</span><input class="form-control" x-model="samples.offset" maxlength="6" :disabled="!samples.service || samples.busy"></label>
+                <div class="sample-task-field">
+                  <label for="sample-task-id" class="form-label">任务编号 <small>选填</small></label>
+                  <div class="input-group">
+                    <input class="form-control" id="sample-task-id" type="text" autocomplete="off" spellcheck="false" placeholder="关联任务并筛选历史" :value="samples.taskId" :disabled="samples.busy || samples.loading" @input="changeSampleTask($event.target.value)" @keydown.enter.prevent :aria-invalid="!!sampleTaskError()" aria-describedby="sample-task-error">
+                    <button type="button" class="btn btn-outline-secondary" x-show="samples.taskId" @click="changeSampleTask('')" :disabled="samples.busy || samples.loading" aria-label="清除任务编号">清除</button>
+                  </div>
+                </div>
+                <button class="btn btn-primary" :disabled="samples.busy || samples.loading || !samples.alias || !!sampleTaskError() || samples.items.length >= 200" x-text="samples.busy ? '处理中…' : '采集并保存'"></button>
+              </form>
+              <div class="tool-row sample-task-note">
+                <small>点击采集才会连接主机。快照仅在本机保存指标和状态，不保存原始日志。</small>
+                <button type="button" class="plain-link" x-show="samples.taskId && !sampleTaskError()" @click="trackTask(samples.taskId)" :disabled="samples.busy">查看关联任务</button>
+              </div>
+              <p class="tool-error" role="alert" id="sample-task-error" x-show="sampleTaskError()" x-text="sampleTaskError()"></p>
+            </section>
+            <p x-show="samples.error" class="alert alert-danger m-0" role="alert" x-text="samples.error"></p>
+            <div class="sample-layout">
+              <aside class="card sample-history">
+                <div class="panel-title"><h3>历史快照</h3><button type="button" class="plain-link" @click="openPrune()" :disabled="samples.busy || samples.loading || !samples.items.length || !!sampleTaskError()">清理预览</button><button type="button" class="plain-link" @click="loadSamples()" :disabled="samples.busy || samples.loading">刷新</button></div>
+                <p class="tool-note" x-show="!sampleChoices().length" x-text="samples.loading ? '读取中…' : '当前范围还没有快照'"></p>
+                <template x-for="item in sampleChoices()" :key="item.id">
+                  <div class="sample-item" :class="{picked:item.id === samples.from || item.id === samples.to}">
+                    <strong x-text="item.host + (item.service ? ' / ' + item.service : '')"></strong>
+                    <small x-text="formatTime(item.at) + ' · ' + item.env"></small>
+                    <small x-text="sampleSummary(item)"></small>
+                    <small x-show="item.taskId"><button type="button" class="plain-link" @click="trackTask(item.taskId)" x-text="'查看任务 · ' + item.taskId"></button></small>
+                    <small x-show="item.logSources" x-text="'完整日志来源 ' + (item.coveredSources || 0) + ' / ' + item.logSources + ' · ' + item.offset"></small>
+                    <div class="tool-actions">
+                      <button type="button" class="host-filter-chip" :aria-pressed="item.id === samples.from" @click="setSample('from',item.id)">基线</button>
+                      <button type="button" class="host-filter-chip" :aria-pressed="item.id === samples.to" @click="setSample('to',item.id)">复测</button>
+                      <button type="button" class="plain-link" @click="copySampleID(item)">复制编号</button>
+                      <button type="button" class="plain-link ms-auto" :disabled="samples.busy || samples.loading" @click="removeSample(item)">删除</button>
+                    </div>
+                  </div>
+                </template>
+              </aside>
+              <article class="card sample-panel">
+                <div class="panel-title"><h3>前后对比</h3><button type="button" class="plain-link" @click="openTrend()" :disabled="samples.busy || samples.loading" x-show="selectedSample()">指标趋势</button><button type="button" class="plain-link" x-show="samples.diff" @click="copySampleDiff()">复制 CLI 命令</button></div>
+                <div class="sample-pair">
+                  <template x-for="field in ['from','to']" :key="field">
+                    <label><span class="form-label" x-text="field === 'from' ? '基线' : '复测'"></span>
+                      <select class="form-select" :value="samples[field]" :disabled="samples.busy || samples.loading" @change="setSample(field,$event.target.value)">
+                        <option value="">选择快照</option>
+                        <template x-for="item in sampleChoices()" :key="item.id"><option :value="item.id" :selected="item.id === samples[field]" x-text="sampleName(item)"></option></template>
+                      </select>
+                    </label>
+                  </template>
+                </div>
+                <template x-if="!samples.diff && selectedSample() && !samples.from">
+                  <div>
+                    <div class="tool-row sample-title"><strong>本次采样</strong><small>添加更早的基线或再次采集即可对比</small></div>
+                    <template x-for="m in singleMeasurements()" :key="m.key">
+                      <div class="sample-line sample-single"><b x-text="sampleMetric(m.key)"></b><span x-text="m.value"></span></div>
+                    </template>
+                    <template x-for="gap in sampleGapRows(selectedSample())" :key="gap.key">
+                      <div class="sample-gap">
+                        <span class="gap-side" x-text="gap.side"></span>
+                        <div><strong x-text="gap.metric + ' · ' + gap.title"></strong><small x-text="gap.hint"></small></div>
+                      </div>
+                    </template>
+                    <p class="sample-foot">未取得的指标以「—」显示。可复制快照编号用于 CLI 对比。</p>
+                  </div>
+                </template>
+                <div class="panel-empty" x-show="!samples.diff && (!selectedSample() || samples.from)">
+                  <span class="summary-icon icon-group"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7v14H3zM14 5h7v14h-7z"/></svg></span>
+                  <strong>选择同一目标的两次采样</strong>
+                  <p>变更前采集基线，变更后再次采集。默认对比最近两次匹配的记录。</p>
+                </div>
+                <template x-if="samples.diff">
+                  <div>
+                    <div class="tool-row sample-title"><strong x-text="samples.diff.after.host + ' · ' + (samples.diff.after.service || '主机资源')"></strong>
+                      <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" x-model="samples.changed">隐藏未变化项</label>
+                    </div>
+                    <div class="sample-line sample-label"><span>指标</span><span>基线</span><span>复测</span><span>变化</span></div>
+                    <template x-for="row in samples.diff.rows" :key="row.metric">
+                      <div class="sample-line" x-show="!samples.changed || row.change !== 'same'">
+                        <b x-text="sampleMetric(row.metric)"></b><span x-text="sampleValue(row.before)"></span><span x-text="sampleValue(row.after)"></span>
+                        <span class="tool-state" :data-change="row.change" x-text="sampleChange(row)"></span>
+                      </div>
+                    </template>
+                    <template x-for="gap in sampleGapRows(samples.diff.before,samples.diff.after)" :key="gap.key">
+                      <div class="sample-gap">
+                        <span class="gap-side" x-text="gap.side"></span>
+                        <div><strong x-text="gap.metric + ' · ' + gap.title"></strong><small x-text="gap.hint"></small></div>
+                      </div>
+                    </template>
+                    <p class="sample-foot">百分比展示采样差值。服务状态和端口仅反映采样时刻，不能单独证明业务恢复。</p>
+                  </div>
+                </template>
+              </article>
             </div>
           </div>
 
@@ -151,23 +264,60 @@
                 <div><label class="form-label">日志时区偏移</label><input class="form-control" required x-model="diagnosis.offset" @input="diagnosis.report = null" :disabled="diagnosis.busy" placeholder="+08:00"></div>
                 <button type="submit" class="btn btn-primary" :disabled="!diagnosis.alias || !diagnosis.name.trim() || diagnosis.busy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span x-text="diagnosis.busy ? '读取中…' : '开始诊断'"></span></button>
               </div>
-              <div class="registered-list" x-show="registeredServices().length">
-                <span>已登记</span>
+              <div class="registered-list" x-show="diagnosis.alias">
+                <button type="button" class="plain-link ms-auto order-last" :disabled="diagnosis.busy" @click="openTask(diagnosis.alias, diagnosis.name, diagnosis.offset)">生成 Agent 计划</button>
+                <button class="plain-link order-last" type="button" @click="openSnapshots(diagnosis.alias, diagnosis.name, diagnosis.offset)" :disabled="diagnosis.busy">快照对比</button>
+                <span x-show="registeredServices().length">已登记</span>
                 <template x-for="name in registeredServices()" :key="name">
                   <button type="button" class="host-filter-chip" :disabled="diagnosis.busy" :aria-pressed="diagnosis.name === name" @click="selectService(name)" x-text="name"></button>
                 </template>
               </div>
               <p class="tool-error" role="alert" x-show="diagnosis.error" x-text="diagnosis.error"></p>
             </form>
-            <section class="card panel-empty" x-show="!diagnosis.report && !diagnosis.error">
+            <section class="card panel-empty" x-show="!diagnosis.report && !diagnosis.error && (diagnosis.busy || !serviceRows().length && !directory.query && !directory.attention)">
               <span class="summary-icon icon-host"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.5M7 16.5h.5"/></svg></span>
               <strong x-text="diagnosis.busy ? '正在逐项读取诊断信息…' : '检查服务状态、端口和最近异常'"></strong>
               <p>只读查询。未登记的服务仅检查 systemd，日志摘要覆盖最近 15 分钟，每个来源最多扫描 500 行。</p>
               <button x-show="diagnosis.busy" class="plain-link" type="button" @click="abortRead('diagnosis')">停止诊断</button>
             </section>
+            <section class="card service-directory" x-show="!diagnosis.busy && !diagnosis.report">
+              <div class="panel-title"><h3>服务目录 <small x-text="serviceRows().length + ' 项'"></small></h3>
+                <div class="tool-actions">
+                  <button type="button" class="plain-link" @click="openCoverage()" :disabled="catalogLoading">快照覆盖</button>
+                  <button type="button" class="plain-link" @click="openFleet()" :disabled="catalogLoading || !fleetEnvs().length">同服务排查</button>
+                  <button type="button" class="plain-link" @click="reloadDirectory()" :disabled="catalogLoading">刷新清单</button>
+                  <button type="button" class="btn btn-sm btn-outline-primary" @click="openRegistration()" :disabled="catalogLoading || !sortedHosts().length"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>登记服务</button>
+                </div>
+              </div>
+              <div class="directory-controls">
+                <input class="form-control" aria-label="搜索服务目录" placeholder="搜索服务名、主机、环境、分组或端口" type="search" x-model="directory.query" @input="directory.page = 1">
+                <label class="form-check form-switch m-0"><input type="checkbox" class="form-check-input" x-model="directory.attention" @change="directory.page = 1">仅缺项或共用资源</label>
+              </div>
+              <p class="tool-note">来自本机登记信息，不代表实时运行状态。选择服务后，点「开始诊断」才会连接。</p>
+              <p class="tool-note" x-show="!serviceRows().length"><span x-text="!sortedHosts().length ? '请先在主机页添加主机。' : directory.query || directory.attention ? '没有匹配的服务，请调整筛选条件。' : '点击「登记服务」添加端口或日志文件。'"></span></p>
+              <template x-for="item in servicePage()" :key="item.alias + '/' + item.name">
+                <div class="directory-entry" :class="{picked:diagnosis.alias === item.alias && diagnosis.name === item.name}">
+                  <span class="line-pair"><strong x-text="item.name"></strong><small x-text="item.alias + ' · ' + item.group"></small></span>
+                  <span class="env-label" :data-env="item.env" x-text="item.env"></span>
+                  <span x-text="item.port ? 'TCP ' + item.port : '—'"></span>
+                  <span class="line-pair"><span x-text="item.logs + ' 个日志来源'"></span><small x-text="serviceHints(item)"></small></span>
+                  <div class="tool-actions">
+                    <button type="button" class="plain-link" @click="pickService(item)">选用</button>
+                    <button type="button" class="plain-link" @click="openRegistration(item)">编辑</button>
+                    <button type="button" class="plain-link" @click="openSnapshots(item.alias,item.name,diagnosis.offset)">快照</button>
+                    <button type="button" class="plain-link" @click="openTask(item.alias,item.name,diagnosis.offset)">交给 Agent</button>
+                  </div>
+                </div>
+              </template>
+              <div class="tool-actions p-3" x-show="serviceRows().length > 10">
+                <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="directory.page <= 1" @click="directory.page = directory.page - 1">上一页</button>
+                <span x-text="'第 ' + directory.page + ' 页'"></span>
+                <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="directory.page * 10 >= serviceRows().length" @click="directory.page = directory.page + 1">下一页</button>
+              </div>
+            </section>
             <template x-if="diagnosis.report">
               <div class="tool-content">
-                <div class="tool-row"><h3 x-text="diagnosis.report.host + ' · ' + diagnosis.report.unit"></h3><span class="env-label" :data-env="diagnosis.report.env" x-text="diagnosis.report.env"></span></div>
+                <div class="tool-row"><button type="button" class="plain-link" @click="diagnosis.report = null">返回服务目录</button><h3 x-text="diagnosis.report.host + ' · ' + diagnosis.report.unit"></h3><span class="env-label" :data-env="diagnosis.report.env" x-text="diagnosis.report.env"></span></div>
                 <div class="evidence-grid">
                   <article class="card evidence">
                     <div class="tool-row"><b>systemd</b><small x-text="evidenceLabel(diagnosis.report.systemd.status)"></small></div>
@@ -278,29 +428,100 @@
           </div>
 
           <div x-show="is('investigations')" data-view="investigations" class="tool-content">
-            <section class="card tool-toolbar">
-              <div><h3>排查时间线</h3><small>本页按操作者、主机和环境归组，相邻操作间隔超过 15 分钟时另起一组。</small></div>
+            <section class="card task-filters">
+              <form @submit.prevent="trackTask(historyLog.input)" class="task-find">
+                <input class="form-control" x-model="historyLog.input" type="search" maxlength="64" aria-label="任务编号" placeholder="输入任务编号，按回车查找">
+                <button type="submit" class="btn btn-outline-primary">查找</button>
+              </form>
               <select class="form-select" aria-label="排查来源" x-model="historyLog.mode" @change="loadInvestigations()">
                 <option value="agent">仅 Agent 模式</option><option value="all">全部 CLI 记录</option>
               </select>
               <select class="form-select" aria-label="选择主机" x-model="historyLog.alias" @change="loadInvestigations()" :disabled="historyLog.busy">
-              <option value="">全部主机</option>
-              <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
-            </select>
-              <button type="button" class="btn btn-outline-secondary" @click="loadInvestigations()" :disabled="historyLog.busy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7m1-13v6h-6"/></svg>刷新</button>
+                <option value="">全部主机</option>
+                <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
+              </select>
+              <button type="button" class="btn btn-outline-secondary" @click="loadInvestigations(historyLog.page)" :disabled="historyLog.busy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7m1-13v6h-6"/></svg>刷新</button>
+            </section>
+            <div class="tool-row task-note">
+              <button type="button" class="plain-link" @click="openRecent()">最近任务</button>
+              <small x-show="!historyLog.taskId">本页优先按任务编号归组。没有编号时，按操作者、主机、环境和 15 分钟间隔归组。</small>
+              <span x-show="historyLog.taskId" x-text="'当前任务 · ' + historyLog.taskId + '　共 ' + historyLog.total + ' 条审计'"></span>
+              <button type="button" class="plain-link" x-show="historyLog.taskId" @click="openReport()">交接报告</button>
+              <button type="button" class="plain-link" x-show="historyLog.taskId" @click="show('investigations')">清除筛选</button>
+            </div>
+            <section class="card task-snapshots" x-show="historyLog.taskId && (taskSamples.loading || taskSamples.error || taskSamples.total || !historyLog.error)">
+              <div class="panel-title">
+                <h3>任务快照 <small x-show="taskSamples.total" x-text="taskSamples.total + ' 条 · ' + taskSamples.targets.length + ' 个目标'"></small></h3>
+                <div class="tool-actions">
+                  <button type="button" class="plain-link" x-show="pendingTargets().length" :aria-pressed="taskSamples.pending" @click="taskSamples.pending = !taskSamples.pending" x-text="taskSamples.pending ? '显示全部类型' : '只看待复测 · ' + pendingTargets().length"></button>
+                  <button type="button" class="plain-link" x-show="!taskSamples.pending && taskSamples.targets.length > 3" @click="taskSamples.all = !taskSamples.all" x-text="taskSamples.all ? '收起' : '查看全部目标'"></button>
+                  <button type="button" class="btn btn-sm btn-outline-primary" @click="openTaskCapture()" :disabled="samples.busy || samples.loading || catalogLoading || !!taskSamples.error">按任务采集</button>
+                </div>
+              </div>
+              <p class="tool-note" :class="{bad:taskSamples.error}" x-show="!taskSamples.total" role="status" x-text="taskSamples.error || (taskSamples.loading ? '正在读取本地快照…' : '本机没有匹配的快照。点「按任务采集」选择主机，核对后再连接。')"></p>
+              <template x-for="target in taskSampleTargets()" :key="target.latest.id">
+                <div class="task-sample">
+                  <div class="task-sample-row">
+                    <div>
+                      <strong x-text="target.host + ' / ' + (target.service || '主机资源')"></strong>
+                      <small x-text="target.env + ' · ' + target.count + ' 条快照'"></small>
+                    </div>
+                    <div>
+                      <div class="task-sample-stats">
+                        <template x-for="part in taskSampleStatus(target)" :key="part.key">
+                          <span :data-status="part.key" x-text="part.text"></span>
+                        </template>
+                      </div>
+                      <small x-text="(target.previous ? formatTime(target.previous.at) + ' → ' : '') + formatTime(target.latest.at)"></small>
+                    </div>
+                    <div class="tool-actions">
+                      <button type="button" class="plain-link" :disabled="samples.busy || samples.loading || catalogLoading" @click="openTaskCapture(target)">复测</button>
+                      <button class="plain-link" type="button" x-show="target.status === 'compared'" :aria-expanded="taskSamples.opened === target.latest.id" @click="toggleTaskDiff(target)" x-text="taskSamples.opened === target.latest.id ? '收起对比' : '展开对比'"></button>
+                      <button class="plain-link" type="button" x-show="target.status !== 'compared'" @click="copySampleID(target.latest)">复制最新编号</button>
+                    </div>
+                  </div>
+                  <template x-if="taskSamples.opened === target.latest.id">
+                    <div class="task-sample-detail">
+                      <p class="tool-note" role="status" x-show="!taskSamples.detail" :class="{bad:taskSamples.detailError}" x-text="taskSamples.detailError || '正在读取两次采样…'"></p>
+                      <template x-if="taskSamples.detail">
+                        <div>
+                          <div class="sample-line sample-label"><span>指标</span><span>基线</span><span>复测</span><span>变化</span></div>
+                          <template x-for="row in taskSamples.detail.rows" :key="row.metric">
+                            <div class="sample-line">
+                              <b x-text="sampleMetric(row.metric)"></b><span x-text="sampleValue(row.before)"></span><span x-text="sampleValue(row.after)"></span>
+                              <span class="tool-state" :data-change="row.change" x-text="sampleChange(row)"></span>
+                            </div>
+                          </template>
+                          <template x-for="gap in sampleGapRows(taskSamples.detail.before,taskSamples.detail.after)" :key="gap.key">
+                            <div class="sample-gap">
+                              <span class="gap-side" x-text="gap.side"></span>
+                              <div><strong x-text="gap.metric + ' · ' + gap.title"></strong><small x-text="gap.hint"></small></div>
+                            </div>
+                          </template>
+                          <div class="tool-row sample-foot"><span>单项恢复不能证明业务已恢复。</span>
+                            <button type="button" class="plain-link" @click="copyDiffCommand(target.previous.id,target.latest.id)">复制对比命令</button>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+              </template>
+              <p class="sample-foot" x-show="taskSamples.total">按主机、环境和服务查看最近两次采样。快照独立于审计分页和来源筛选。</p>
             </section>
             <section class="card panel-empty" x-show="!historyLog.groups.length">
               <span class="summary-icon icon-group"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3M8 11h8m-8 5h5"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg></span>
-              <strong x-text="historyLog.error || (historyLog.busy ? '正在读取审计…' : '没有匹配的排查记录')"></strong>
-              <p>新版本使用 <code>--agent-mode</code> 时会标记相应审计。旧记录可切换到「全部 CLI 记录」查看。</p>
+              <strong x-text="historyLog.error || (historyLog.busy ? '正在读取审计…' : '没有匹配的 CLI 审计记录')"></strong>
+              <p x-show="historyLog.taskId && !historyLog.error && !taskSamples.total">生成计划不会写入操作记录。使用同一配置目录运行带此编号的检查，然后点击刷新。</p>
+              <p x-show="!historyLog.taskId">新版本使用 <code>--agent-mode</code> 时会标记相应审计。旧记录可切换到「全部 CLI 记录」查看。</p>
             </section>
             <div class="tool-layout" x-show="historyLog.groups.length">
               <section class="card tool-side">
                 <div class="panel-title"><h3>本页分组 <small x-text="historyLog.groups.length"></small></h3></div>
                 <div class="tool-choices">
                   <template x-for="group in historyLog.groups" :key="group.id">
-                    <button class="target-row" type="button" :aria-pressed="historyLog.selected === group.id" @click="historyLog.selected = group.id">
-                      <span class="line-pair"><strong x-text="group.host || group.actor"></strong><small x-text="formatTime(group.newest)"></small></span>
+                    <button class="target-row" type="button" :aria-pressed="historyLog.selected === group.id" @click="chooseInvestigation(group.id)">
+                      <span class="line-pair"><strong x-text="group.taskId || group.host || group.actor"></strong><small :title="formatTime(group.newest)" x-text="investigationCaption(group)"></small></span>
                       <span class="tool-state" :class="{bad: group.issues}" x-text="group.issues ? group.issues + ' 异常' : group.steps.length + ' 条'"></span>
                     </button>
                   </template>
@@ -308,16 +529,30 @@
               </section>
               <template x-if="currentInvestigation()">
                 <article class="card">
-                  <div class="panel-title"><h3 x-text="currentInvestigation().host || '本地操作'"></h3>
-                    <small x-text="(currentInvestigation().agent ? 'Agent 模式' : 'CLI') + ' · ' + currentInvestigation().actor + ' · ' + (currentInvestigation().env || '未标记环境')"></small>
-                    <button type="button" class="plain-link" x-show="hostByAlias(currentInvestigation().host)" @click="openDiagnosis(currentInvestigation().host)">诊断服务 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+                  <div class="task-head">
+                    <div class="tool-row">
+                      <h3 x-text="currentInvestigation().taskId || currentInvestigation().host || '本地操作'"></h3>
+                      <div class="tool-actions">
+                        <button type="button" class="plain-link" x-show="currentInvestigation().taskId && !historyLog.taskId" @click="trackTask(currentInvestigation().taskId)">查看完整任务</button>
+                        <button type="button" class="plain-link" x-show="currentInvestigation().taskId" @click="copyReview(currentInvestigation().taskId)">复制回看命令</button>
+                        <button type="button" class="plain-link" x-show="currentInvestigation().hosts.length === 1 && hostByAlias(currentInvestigation().host)" @click="openDiagnosis(currentInvestigation().host)">诊断服务</button>
+                      </div>
+                    </div>
+                    <div class="task-stats">
+                      <span x-text="'本页 ' + currentInvestigation().steps.length + ' 条审计'"></span>
+                      <span x-text="currentInvestigation().hosts.length + ' 台主机'"></span>
+                      <span class="good" x-text="(currentInvestigation().steps.length - currentInvestigation().issues) + ' 正常'"></span>
+                      <span :class="{bad: currentInvestigation().issues}" x-text="currentInvestigation().issues + ' 异常'"></span>
+                      <label class="form-check form-switch mb-0 ms-auto" x-show="currentInvestigation().issues"><input type="checkbox" class="form-check-input" x-model="historyLog.issuesOnly">只看本页异常</label>
+                    </div>
                   </div>
                   <div class="timeline">
                     <template x-for="(step, i) in currentInvestigation().steps" :key="step.id || i">
-                      <section class="timeline-step" :class="{failed: step.status !== 'ok'}">
+                      <section class="timeline-step" x-show="!historyLog.issuesOnly || step.status !== 'ok'" :class="{failed: step.status !== 'ok'}">
                         <div class="tool-row"><b x-text="step.op"></b><span :class="statusBadge(step.status)" x-text="step.status"></span>
                           <small x-text="formatTime(step.time) + ' · ' + (step.duration_ms || 0) + ' ms'"></small>
                         </div>
+                        <div class="task-target" x-text="(step.host || '本地') + ' · ' + (step.env || '未标记环境') + ' · ' + (step.actor || 'cli') + (step.agent_mode ? ' · Agent' : '')"></div>
                         <code x-text="subject(step)"></code>
                         <p :class="step.status === 'ok' ? 'tool-muted' : 'tool-error'" x-show="step.reason" x-text="step.reason"></p>
                         <details x-show="step.result_summary"><summary>查看审计摘要</summary><pre x-text="step.result_summary"></pre></details>
@@ -900,6 +1135,7 @@
                   <button class="btn btn-outline-primary" type="button" x-show="!terminalBlocked(currentHost)" @click="openTerminal(currentHost)">终端</button>
                   <button class="btn btn-outline-primary" type="button" x-show="hostByAlias(currentHost)" @click="openControlled(currentHost)">受控执行</button>
                   <button class="btn btn-outline-secondary" type="button" x-show="hostByAlias(currentHost)" @click="openDiagnosis(currentHost)">服务诊断</button>
+                  <button type="button" class="btn btn-outline-primary" x-show="hostByAlias(currentHost)" @click="openTask(currentHost)">交给 Agent</button>
                   <button class="btn btn-outline-secondary" type="button" @click="openHistory(currentHost)">历史</button>
                   <button class="btn btn-primary" type="button" @click="openSession(currentHost)">打开会话</button>
                 </div>
@@ -1920,6 +2156,314 @@
             <button type="button" class="btn btn-outline-primary" x-show="batchUncertain" :disabled="batchBusy" @click="checkBatchResult()">查询执行结果</button>
             <button type="button" class="btn btn-outline-secondary" x-show="batchUncertain" :disabled="batchBusy" @click="clearBatchOperation()">已核验远端，开始新操作</button>
             <button type="submit" class="btn btn-primary" :disabled="batchBusy || batchUncertain" x-text="batchBusy ? '处理中…' : (batchPreview ? '确认执行' : '预检所选')">预检所选</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div class="modal modal-blur" role="dialog" tabindex="-1" x-show="dialog.registration" :class="{ show: dialog.registration, 'd-block': dialog.registration }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <form class="modal-content registration-dialog" @submit.prevent="saveRegistration()">
+          <div class="modal-header">
+            <h3 class="modal-title" x-text="registration.original ? '编辑服务登记' : '登记服务'"></h3>
+            <button class="btn-close" type="button" aria-label="关闭" :disabled="registration.busy" @click="closeDialogs()"></button>
+          </div>
+          <div class="modal-body">
+            <p class="tool-muted">只更新本机清单，不会连接主机或重启服务。端口和日志至少填写一项。</p>
+            <div class="task-fields">
+              <label><span class="form-label">目标主机</span>
+                <select class="form-select" required x-model="registration.alias" :disabled="!!registration.original || registration.busy" @change="readRegistration()">
+                  <option value="">请选择主机</option>
+                  <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" :selected="registration.alias === h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
+                </select>
+              </label>
+              <label><span class="form-label">服务名称</span>
+                <input class="form-control" required maxlength="64" placeholder="gateway" autocomplete="off" x-model="registration.name" :disabled="!!registration.original || registration.busy">
+              </label>
+              <label><span class="form-label">TCP 端口</span>
+                <input class="form-control" inputmode="numeric" maxlength="5" placeholder="选填" autocomplete="off" x-model="registration.port" :disabled="registration.busy || registration.loading">
+              </label>
+            </div>
+            <label class="d-block mt-3"><span class="form-label">日志文件 <small class="tool-muted">每行一个绝对路径，最多 8 个</small></span>
+              <textarea class="form-control" spellcheck="false" rows="4" maxlength="5000" placeholder="/var/log/gateway/app.log" x-model="registration.logs" :disabled="registration.busy || registration.loading"></textarea>
+            </label>
+            <div class="registration-preview" aria-live="polite">
+              <div class="tool-row"><strong>变更预览</strong>
+                <small x-show="registration.version" x-text="registration.group + ' / ' + registration.alias + ' · ' + registration.env"></small>
+              </div>
+              <p class="tool-muted" x-show="!registration.version || !registrationChanges().length" x-text="registration.loading ? '正在读取本机登记…' : !registration.alias ? '请选择目标主机' : '暂无变更'"></p>
+              <template x-for="(change, i) in registrationChanges()" :key="i">
+                <div class="registration-line" :data-kind="change.kind" x-text="change.text"></div>
+              </template>
+            </div>
+            <p class="tool-error mt-2" role="alert" x-show="registration.error || registrationProblem()" x-text="registration.error || registrationProblem()"></p>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-outline-secondary" type="button" @click="closeDialogs()" :disabled="registration.busy">取消</button>
+            <button class="btn btn-primary" type="submit" :disabled="!canRegister()" x-text="registration.busy ? '保存中…' : '保存到本机'"></button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="modal modal-blur" role="dialog" aria-modal="true" aria-labelledby="recent-title" tabindex="-1" x-show="dialog.recent" :class="{ show: dialog.recent, 'd-block': dialog.recent }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content task-dialog">
+          <div class="modal-header"><h3 class="modal-title" id="recent-title">最近任务</h3><button class="btn-close" type="button" aria-label="关闭" @click="closeDialogs()"></button></div>
+          <div class="modal-body">
+            <form class="recent-search" @submit.prevent="findTasks(1)">
+              <input class="form-control" type="search" aria-label="搜索任务或主机" placeholder="任务编号或主机别名" x-model="recent.search">
+              <select class="form-select" aria-label="任务时间范围" x-model="recent.since" @change="findTasks(1)">
+                <option value="">全部时间</option><option value="24h">最近 24 小时</option><option value="168h">最近 7 天</option><option value="720h">最近 30 天</option>
+              </select>
+              <button class="btn btn-primary">搜索</button>
+            </form>
+            <div class="tool-row mb-2 recent-options">
+              <label><input type="checkbox" class="form-check-input" x-model="recent.issues" @change="findTasks(1)"> 含异常审计</label>
+              <label><input type="checkbox" class="form-check-input" x-model="recent.pending" @change="findTasks(1)"> 待复测</label>
+              <small class="tool-muted" x-show="recent.since">列表统计所选时段，进入任务查看完整历史</small>
+            </div>
+            <div role="status" class="tool-muted" x-show="recent.busy">正在查找本地审计与快照…</div>
+            <p role="alert" class="text-danger" x-show="recent.error" x-text="recent.error"></p>
+            <template x-if="recent.result">
+              <div>
+                <p class="text-warning" x-show="recent.result.snapshotStatus !== 'ok'">快照库不可用，无法判断是否待复测。取消待复测筛选可查看 CLI 审计。</p>
+                <div class="tool-muted" x-show="!recent.result.tasks.length">没有匹配的任务。只有保留了带编号的 CLI 审计或快照，任务才会显示在这里。</div>
+                <template x-for="t in recent.result.tasks" :key="t.taskId">
+                  <button class="recent-item" type="button" @click="resumeTask(t.taskId)">
+                    <span><strong x-text="t.taskId"></strong><span class="pending-tag" x-show="t.pendingTargets" x-text="t.pendingTargets + ' 个目标待复测'"></span><small x-text="t.hosts.slice(0,3).join(' · ') + (t.hosts.length > 3 ? ' 等 ' + t.hosts.length + ' 台' : '')"></small></span>
+                    <span><span x-text="formatTime(t.lastAt)"></span><small :class="{ 'text-danger': t.issues }" x-text="t.audits + ' 条审计 · ' + (recent.result.snapshotStatus === 'ok' ? t.snapshots + ' 条快照' : '快照未知') + (t.issues ? ' · ' + t.issues + ' 条异常' : '')"></small></span>
+                  </button>
+                </template>
+                <div class="tool-row mt-3">
+                  <small class="tool-muted" x-text="'共 ' + recent.result.total + ' 个任务 · 第 ' + recent.result.page + ' 页'"></small>
+                  <button class="btn btn-sm" type="button" :disabled="recent.result.page === 1" @click="findTasks(recent.result.page - 1)">上一页</button>
+                  <button class="btn btn-sm" type="button" :disabled="!recent.result.hasMore" @click="findTasks(recent.result.page + 1)">下一页</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal modal-blur" role="dialog" aria-modal="true" aria-labelledby="fleet-title" tabindex="-1" x-show="dialog.fleet" :class="{ show: dialog.fleet, 'd-block': dialog.fleet }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content task-dialog">
+          <div class="modal-header"><h3 class="modal-title" id="fleet-title">同服务排查</h3><button class="btn-close" type="button" aria-label="关闭" @click="closeDialogs()"></button></div>
+          <div class="modal-body">
+            <p class="tool-muted">从完整清单中勾选同一环境的主机，共用一个任务编号。仅生成计划，不会连接主机。</p>
+            <div class="task-fields">
+              <label><span class="form-label">环境</span>
+                <select class="form-select" x-model="fleet.env" @change="changeFleetScope(true)">
+                  <template x-for="e in fleetEnvs()" :key="e"><option :value="e" :selected="e === fleet.env" x-text="e"></option></template>
+                </select>
+              </label>
+              <label><span class="form-label">已登记服务</span>
+                <select class="form-select" x-model="fleet.service" @change="changeFleetScope(false)">
+                  <template x-for="s in fleetServices()" :key="s"><option :value="s" :selected="s === fleet.service" x-text="s"></option></template>
+                </select>
+              </label>
+              <label><span class="form-label">日志时区</span><input class="form-control" x-model="fleet.offset" @input="resetFleet()" placeholder="+08:00" maxlength="6"></label>
+            </div>
+            <div class="form-label mt-3" x-text="'目标主机 · 已选 ' + fleet.hosts.length + ' / 12'"></div>
+            <div class="fleet-hosts">
+              <template x-for="h in fleetHosts()" :key="h.alias">
+                <label><input type="checkbox" class="form-check-input" x-model="fleet.hosts" :value="h.alias" @change="resetFleet()" :disabled="fleet.hosts.length >= 12 && !fleet.hosts.includes(h.alias)"><span x-text="h.alias"></span><small class="tool-muted" x-text="h.group"></small></label>
+              </template>
+            </div>
+            <label class="mt-3 d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input" x-model="fleet.capture" @change="resetFleet()"> 改为快照采集计划</label>
+            <small class="tool-muted" x-show="fleet.capture">执行获准的采集命令时，每台主机将保存一条本地快照。请先核对容量。</small>
+            <p class="text-danger mt-2" role="alert" x-show="fleet.error" x-text="fleet.error"></p>
+            <textarea x-show="fleet.text" class="form-control handoff-preview mt-3" aria-label="多机计划预览" rows="10" readonly :value="fleet.text"></textarea>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn btn-primary" x-show="!fleet.id" @click="planFleet()" :disabled="fleet.busy || !fleet.hosts.length" x-text="fleet.busy ? '生成中…' : '预览计划'"></button>
+            <button type="button" class="btn" x-show="fleet.id" @click="resumeTask(fleet.id)">跟踪任务</button>
+            <button type="button" class="btn btn-primary" x-show="fleet.id" @click="copyHandoff(fleet)" x-text="fleet.copied ? '已复制' : '复制给 Agent'"></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal modal-blur" role="dialog" aria-modal="true" aria-labelledby="report-title" tabindex="-1" x-show="dialog.report" :class="{ show: dialog.report, 'd-block': dialog.report }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content task-dialog">
+          <div class="modal-header"><h3 class="modal-title" id="report-title">交接报告</h3><button class="btn-close" type="button" aria-label="关闭" @click="closeDialogs()"></button></div>
+          <div class="modal-body">
+            <p class="tool-muted">沿用主机筛选，汇总该任务保留的全部 CLI 审计和快照，不受当前分页或 Agent 筛选影响。分享前请核对编号与别名。</p>
+            <label class="mb-3 d-flex align-items-center gap-2"><input type="checkbox" class="form-check-input" :checked="handoff.redacted" @change="openReport($event.target.checked)"> 隐藏任务编号、环境、主机、服务和时间</label>
+            <div role="status" x-show="handoff.busy">正在读取本地记录…</div>
+            <p class="text-danger" role="alert" x-show="handoff.error" x-text="handoff.error"></p>
+            <textarea x-show="handoff.text" class="form-control handoff-preview" aria-label="交接报告预览" rows="19" readonly :value="handoff.text"></textarea>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn" @click="copyHandoff(handoff)" :disabled="!handoff.text" x-text="handoff.copied ? '已复制' : '复制 Markdown'"></button>
+            <button type="button" class="btn btn-primary" @click="downloadReport()" :disabled="!handoff.text">下载 .md</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal modal-blur" role="dialog" aria-modal="true" aria-labelledby="trend-title" tabindex="-1" x-show="dialog.trend" :class="{ show: dialog.trend, 'd-block': dialog.trend }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content task-dialog">
+          <div class="modal-header"><h3 class="modal-title" id="trend-title">指标趋势</h3><button class="btn-close" type="button" aria-label="关闭" @click="closeDialogs()"></button></div>
+          <div class="modal-body">
+            <div class="trend-heading">
+              <strong x-text="trend.title"></strong>
+              <select class="form-select" aria-label="趋势指标" x-model="trend.metric">
+                <option value="cpuPercent">CPU 使用率</option><option value="memoryPercent">内存使用率</option><option value="maxDiskPercent">最高分区使用率</option><option value="exceptions15m">15 分钟异常数</option>
+              </select>
+            </div>
+            <p class="tool-muted mt-2">以复测快照为终点，按采样顺序排列。点击更早的一行设为基线。</p>
+            <p class="tool-muted" role="status" x-show="trend.busy">正在读取本地快照…</p>
+            <p class="text-danger" role="alert" x-show="trend.error" x-text="trend.error"></p>
+            <template x-for="p in trendRows()" :key="p.id">
+              <button type="button" class="trend-row" :disabled="p.id === trend.anchor" @click="compareTrend(p.id)">
+                <span x-text="p.at"></span>
+                <span class="trend-track" :class="{ missing: p.missing }"><i :style="{width:p.width}"></i></span>
+                <b x-text="p.label"></b>
+              </button>
+            </template>
+            <small class="tool-muted mt-3 d-block" x-show="trend.points.length" x-text="trend.points.length + ' 次采样 · ' + trendBoundary()"></small>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn" @click="closeDialogs()">关闭</button>
+            <button type="button" class="btn btn-primary" :disabled="!trend.points.length" @click="copyTrend()" x-text="trend.copied ? '已复制' : '复制 CLI 命令'"></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal modal-blur" role="dialog" aria-modal="true" aria-labelledby="coverage-title" tabindex="-1" x-show="dialog.coverage" :class="{ show: dialog.coverage, 'd-block': dialog.coverage }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content task-dialog">
+          <div class="modal-header"><h3 class="modal-title" id="coverage-title">快照覆盖</h3><button class="btn-close" type="button" aria-label="关闭" @click="closeDialogs()"></button></div>
+          <div class="modal-body">
+            <p class="tool-muted">核对登记服务与本机最新快照。时效仅反映采集时间，不能证明服务健康。</p>
+            <div class="task-fields">
+              <label><span class="form-label">环境</span><select class="form-select" x-model="coverage.env" @change="changeCoverageEnv()">
+                <option value="">全部环境</option><template x-for="env in fleetEnvs()" :key="env"><option :value="env" x-text="env"></option></template>
+              </select></label>
+              <label><span class="form-label">服务</span><select class="form-select" x-model="coverage.service" @change="loadCoverage(1)">
+                <option value="">全部服务</option><template x-for="name in coverageNames()" :key="name"><option :value="name" x-text="name"></option></template>
+              </select></label>
+              <label><span class="form-label">有效期</span><select class="form-select" x-model="coverage.age" @change="loadCoverage(1)">
+                <option value="1h">1 小时</option><option value="24h">24 小时</option><option value="168h">7 天</option>
+              </select></label>
+            </div>
+            <div class="tool-row recent-options my-3">
+              <label><input type="checkbox" class="form-check-input" x-model="coverage.attention" @change="loadCoverage(1)"> 仅看需关注</label>
+              <small class="tool-muted">选择「准备采集」后仍需手动确认采集</small>
+            </div>
+            <p role="alert" class="text-danger" x-show="coverage.error" x-text="coverage.error"></p>
+            <p role="status" x-show="coverage.busy">正在核对本地记录…</p>
+            <template x-if="coverage.result">
+              <div>
+                <template x-for="r in coverage.result.rows" :key="r.host + '/' + r.service">
+                  <div class="coverage-row">
+                    <span class="line-pair"><strong x-text="r.service"></strong><small x-text="r.env + ' / ' + r.host"></small></span>
+                    <span class="line-pair"><span :class="{ 'coverage-warn': r.status !== 'current' || r.signals.length }" x-text="coverageLabel(r)"></span><small x-text="r.last ? formatTime(r.last.at) : '—'"></small></span>
+                    <button type="button" class="plain-link" @click="prepareCapture(r)" :disabled="samples.busy || samples.loading">准备采集</button>
+                  </div>
+                </template>
+                <p class="tool-muted" x-show="!coverage.result.total">没有匹配的登记服务。</p>
+                <div class="tool-row mt-3">
+                  <small class="tool-muted" x-text="'共 ' + coverage.result.total + ' 项 · 第 ' + coverage.result.page + ' 页'"></small>
+                  <button type="button" class="btn btn-sm" :disabled="coverage.result.page === 1" @click="loadCoverage(coverage.result.page - 1)">上一页</button>
+                  <button type="button" class="btn btn-sm" :disabled="!coverage.result.hasMore" @click="loadCoverage(coverage.result.page + 1)">下一页</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal modal-blur" role="dialog" aria-modal="true" aria-labelledby="prune-title" tabindex="-1" x-show="dialog.prune" :class="{ show: dialog.prune, 'd-block': dialog.prune }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content task-dialog">
+          <div class="modal-header"><h3 class="modal-title" id="prune-title">清理本地快照</h3><button class="btn-close" type="button" aria-label="关闭" @click="closeDialogs()"></button></div>
+          <div class="modal-body">
+            <p class="prune-scope" x-text="prune.caption"></p>
+            <div class="task-fields">
+              <label><span class="form-label">采集时间早于</span>
+                <select class="form-select" x-model="prune.days" @change="previewPrune()" :disabled="prune.applying">
+                  <option value="1">1 天前</option><option value="7">7 天前</option><option value="30">30 天前</option><option value="90">90 天前</option>
+                </select></label>
+              <label><span class="form-label">每个目标至少保留</span>
+                <select class="form-select" x-model="prune.keep" @change="previewPrune()" :disabled="prune.applying">
+                  <option value="2">最近 2 条</option><option value="5">最近 5 条</option><option value="10">最近 10 条</option>
+                </select></label>
+              <button type="button" class="btn align-self-end" :disabled="prune.applying || prune.loading" @click="previewPrune()">重新预览</button>
+            </div>
+            <p class="tool-muted my-3">按任务、环境、主机和服务分别保留，未关联任务的记录单独计算。不会删除审计或远端文件。</p>
+            <p role="status" x-show="prune.loading">正在计算保留范围…</p>
+            <p role="alert" class="text-danger" x-show="prune.error" x-text="prune.error"></p>
+            <template x-if="prune.plan">
+              <div>
+                <div class="tool-row mb-2"><strong x-text="'将清理 ' + prune.plan.candidates.length + ' 条'"></strong><small class="tool-muted" x-text="'本机占用 ' + prune.plan.total + ' → ' + prune.plan.remaining + ' / 200'"></small></div>
+                <div class="prune-list" tabindex="0" aria-label="将永久删除的快照">
+                  <template x-for="c in prune.plan.candidates" :key="c.id">
+                    <div class="prune-entry">
+                      <span class="line-pair"><strong x-text="c.env + ' / ' + c.host + (c.service ? ' / ' + c.service : '')"></strong><small x-text="c.taskId || '未关联任务'"></small></span>
+                      <span class="line-pair"><span x-text="formatTime(c.at)"></span><small x-text="c.id"></small></span>
+                    </div>
+                  </template>
+                </div>
+                <p class="tool-muted" x-show="!prune.plan.candidates.length">当前范围内没有符合条件的旧快照。</p>
+                <label class="mt-3 d-flex align-items-center gap-2" x-show="prune.plan.candidates.length"><input class="form-check-input" type="checkbox" x-model="prune.accepted" :disabled="prune.applying"> 我已核对以上记录，确认永久删除</label>
+              </div>
+            </template>
+          </div>
+          <div class="modal-footer"><button type="button" class="btn" :disabled="prune.applying" @click="closeDialogs()">取消</button>
+            <button type="button" class="btn btn-danger" :disabled="!prune.accepted || prune.applying || !prune.plan" @click="applyPrune()" x-text="prune.applying ? '清理中…' : '永久删除'"></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal modal-blur" role="dialog" aria-modal="true" tabindex="-1" x-show="dialog.task" :class="{ show: dialog.task, 'd-block': dialog.task }">
+      <div class="modal-dialog modal-lg modal-dialog-centered">
+        <form class="modal-content task-dialog" @submit.prevent="buildTask()">
+          <div class="modal-header"><h3 class="modal-title">生成 Agent 排查计划</h3><button class="btn-close" type="button" aria-label="关闭" @click="closeDialogs()"></button></div>
+          <div class="modal-body">
+            <p class="tool-muted">仅在本地生成说明。复制给 Agent 后，由你决定何时开始排查。</p>
+            <div class="task-fields">
+              <label><span class="form-label">目标主机</span>
+                <select class="form-select" required x-model="taskDraft.alias" :disabled="taskDraft.busy" @change="resetTaskHost()">
+                  <option value="">请选择主机</option>
+                  <template x-for="h in sortedHosts()" :key="h.alias"><option :value="h.alias" :selected="taskDraft.alias === h.alias" x-text="h.alias + ' · ' + h.env"></option></template>
+                </select>
+              </label>
+              <label><span class="form-label">已登记服务</span>
+                <select class="form-select" x-model="taskDraft.service" :disabled="taskDraft.busy || !taskServices().length" @change="taskDraft.plan = null">
+                  <option value="">仅主机概况</option>
+                  <template x-for="svc in taskServices()" :key="svc"><option :value="svc" :selected="taskDraft.service === svc" x-text="svc"></option></template>
+                </select>
+              </label>
+              <label x-show="taskDraft.service"><span class="form-label">日志时区</span><input class="form-control" maxlength="6" x-model="taskDraft.offset" :disabled="taskDraft.busy" @input="taskDraft.plan = null"></label>
+            </div>
+            <p class="tool-error mt-2" role="alert" x-show="taskDraft.error" x-text="taskDraft.error"></p>
+            <template x-if="taskDraft.plan">
+              <div class="task-result">
+                <div class="tool-row"><strong x-text="taskDraft.plan.taskId"></strong>
+                  <span class="tool-state" x-text="taskDraft.plan.env + ' · ' + taskDraft.plan.mode"></span>
+                </div>
+                <p x-show="taskDraft.plan.noDataOutflow" class="tool-error">此环境禁止带回数据，计划只包含本地策略检查，不会产生远端操作记录。</p>
+                <ol class="task-steps">
+                  <template x-for="(step, i) in taskDraft.plan.steps" :key="step.kind">
+                    <li><b x-text="i+1"></b><span x-text="step.kind === 'policy' ? '核对策略' : (step.kind === 'status' ? '主机概况' : '服务诊断')"></span><small x-text="step.remote ? '远端' : '本地'"></small></li>
+                  </template>
+                </ol>
+                <label for="task-text" class="form-label">给 Agent 的说明</label>
+                <textarea id="task-text" class="form-control" rows="9" readonly spellcheck="false" :value="taskPrompt()"></textarea>
+                <small>请使用相同的 CLI 配置目录。说明中包含主机别名和环境，复制前请核对。</small>
+              </div>
+            </template>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" @click="closeDialogs()">关闭</button>
+            <button type="submit" class="btn btn-primary" x-show="!taskDraft.plan" :disabled="taskDraft.busy || !taskDraft.alias" x-text="taskDraft.busy ? '生成中…' : '生成计划'"></button>
+            <template x-if="taskDraft.plan">
+              <div class="tool-actions">
+                <button type="button" x-show="!taskDraft.plan.noDataOutflow" class="btn btn-outline-primary" @click="trackTask(taskDraft.plan.taskId)">跟踪任务</button>
+                <button type="button" class="btn btn-primary" @click="copyTask()" x-text="taskDraft.copied ? '已复制说明' : '复制给 Agent'"></button>
+              </div>
+            </template>
           </div>
         </form>
       </div>

@@ -32,7 +32,8 @@ import (
 const redactedExecPath = "/exec-redacted"
 
 type daemonRequest struct {
-	AgentMode    bool `json:"agentMode,omitempty"`
+	TaskID       string `json:"taskId,omitempty"`
+	AgentMode    bool   `json:"agentMode,omitempty"`
 	redact       bool
 	MaxLineBytes int           `json:"maxLineBytes,omitempty"`
 	Readonly     bool          `json:"readonly,omitempty"`
@@ -329,6 +330,9 @@ func takeDaemonSlot(ctx context.Context, slots, waiters chan struct{}, readonly 
 
 func (a *App) daemonExec(parent context.Context, pool *session.Pool, in daemonRequest) daemonReply {
 	fail := func(err error) daemonReply { return daemonReply{Error: err.Error(), Outcome: "not_started"} }
+	if in.TaskID != "" && !audit.ValidTaskID(in.TaskID) {
+		return fail(fmt.Errorf("invalid task id"))
+	}
 	cfg, err := config.Load(a.Dir)
 	if err != nil {
 		return fail(err)
@@ -347,7 +351,7 @@ func (a *App) daemonExec(parent context.Context, pool *session.Pool, in daemonRe
 	}
 	if !dec.Allowed || dec.NeedsConfirm {
 		result := fail(fmt.Errorf("reuse service refuses denied or confirmation-required commands; use direct CLI with a TTY"))
-		_, auditErr := audit.Append(a.Dir, audit.Record{AgentMode: in.AgentMode, Op: audit.OpPolicyCheck, Host: h.Alias, Group: h.Group, Env: h.EnvName, Command: in.Command, Status: audit.StatusDenied, DeniedByPolicy: true, Source: audit.SourceCLI, Reason: "reuse_policy_check"})
+		_, auditErr := audit.Append(a.Dir, audit.Record{TaskID: in.TaskID, AgentMode: in.AgentMode, Op: audit.OpPolicyCheck, Host: h.Alias, Group: h.Group, Env: h.EnvName, Command: in.Command, Status: audit.StatusDenied, DeniedByPolicy: true, Source: audit.SourceCLI, Reason: "reuse_policy_check"})
 		result.AuditWarning = auditErr != nil
 		return result
 	}
@@ -443,7 +447,7 @@ func (a *App) daemonExec(parent context.Context, pool *session.Pool, in daemonRe
 		summary = guard.OutflowDiscarded
 	}
 	status, code := statusOf(res.Code, err)
-	_, auditErr := audit.Append(a.Dir, audit.Record{AgentMode: in.AgentMode, Host: h.Alias, Group: h.Group, Env: h.EnvName, Op: audit.OpExec, Source: audit.SourceCLI, Command: in.Command, Status: status, ExitCode: &code, ResultSummary: summary, DurationMS: time.Since(start).Milliseconds(), Reason: "connection_reuse"})
+	_, auditErr := audit.Append(a.Dir, audit.Record{TaskID: in.TaskID, AgentMode: in.AgentMode, Host: h.Alias, Group: h.Group, Env: h.EnvName, Op: audit.OpExec, Source: audit.SourceCLI, Command: in.Command, Status: status, ExitCode: &code, ResultSummary: summary, DurationMS: time.Since(start).Milliseconds(), Reason: "connection_reuse"})
 	res.AuditWarning = auditErr != nil
 	return res
 }
@@ -475,7 +479,7 @@ func (a *App) runViaDaemonObserved(p planned, command string, stdout, stderr io.
 	if err != nil {
 		return 0, exitcode.New(exitcode.Connect, "reuse daemon unavailable; start ssh-cli daemon serve: %s", err.Error())
 	}
-	in := daemonRequest{AgentMode: a.AgentProfile, Alias: p.host.Alias, Command: command, Timeout: timeout, Readonly: a.AutoDaemon || p.eff.Mode == config.ModeReadonly && p.dec.Allowed && !p.dec.NeedsConfirm}
+	in := daemonRequest{TaskID: a.TaskID, AgentMode: a.AgentProfile, Alias: p.host.Alias, Command: command, Timeout: timeout, Readonly: a.AutoDaemon || p.eff.Mode == config.ModeReadonly && p.dec.Allowed && !p.dec.NeedsConfirm}
 	if redact {
 		in.MaxLineBytes = a.MaxLineBytes
 	}

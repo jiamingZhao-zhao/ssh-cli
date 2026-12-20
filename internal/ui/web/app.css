@@ -652,10 +652,10 @@ body,
 }
 .modal-header { position: relative; justify-content: center; }
 .modal-title { color: var(--mh-ink); font-weight: 650; text-align: center; width: 100%; }
-.modal-header .btn-close { position: absolute; right: 1rem; top: 1rem; }
+.modal-header .btn-close { position: absolute; right: 1rem; top: 50%; margin: 0; transform: translateY(-50%); }
 .modal-footer { justify-content: center; }
 .btn-close { opacity: 0.7; }
-[data-bs-theme="dark"] .btn-close { filter: invert(1); opacity: 0.8; }
+[data-bs-theme="dark"] .btn-close { filter: none; opacity: 0.8; }
 
 .badge {
   border-radius: 6px;

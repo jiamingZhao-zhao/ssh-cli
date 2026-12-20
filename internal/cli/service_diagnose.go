@@ -204,6 +204,18 @@ func (a *App) diagnoseProbe(p planned, command string, systemd bool) (commandOut
 		return commandOutput{}, diagnoseEvidence{diagnoseUnavailable, failure.Error()}, c
 	}
 	row := rows[0]
+	reason = probeFailure(row)
+	if err := a.auditHost(meta, p, started, row.ExitCode, nil, reason); err != nil {
+		return commandOutput{}, diagnoseEvidence{diagnoseUnavailable, "could not audit query"}, exitcode.From(err)
+	}
+	if reason != "" {
+		return commandOutput{}, diagnoseEvidence{diagnoseUnavailable, reason}, exitcode.Connect
+	}
+	return row, diagnoseEvidence{Status: diagnoseObserved}, exitcode.OK
+}
+
+func probeFailure(row commandOutput) string {
+	reason := ""
 	switch {
 	case strings.Contains(strings.ToLower(row.Stderr), "permission denied"), strings.Contains(strings.ToLower(row.Stderr), "operation not permitted"):
 		reason = "permission denied by remote account"
@@ -212,13 +224,7 @@ func (a *App) diagnoseProbe(p planned, command string, systemd bool) (commandOut
 	case row.Stderr != "":
 		reason = "query reported a warning or error on stderr"
 	}
-	if err := a.auditHost(meta, p, started, row.ExitCode, nil, reason); err != nil {
-		return commandOutput{}, diagnoseEvidence{diagnoseUnavailable, "could not audit query"}, exitcode.From(err)
-	}
-	if reason != "" {
-		return commandOutput{}, diagnoseEvidence{diagnoseUnavailable, reason}, exitcode.Connect
-	}
-	return row, diagnoseEvidence{Status: diagnoseObserved}, exitcode.OK
+	return reason
 }
 
 func (a *App) diagnoseService(p planned, name, unit string, svc *config.Service, loc *time.Location, now time.Time) (diagnoseReport, int) {
@@ -261,7 +267,7 @@ func (a *App) diagnoseService(p planned, name, unit string, svc *config.Service,
 	}
 	r.Logs.diagnoseEvidence = diagnoseEvidence{Status: diagnoseObserved}
 	readCount, blockedCount := 0, 0
-	for _, file := range svc.Logs {
+	for _, file := range svc.UniqueLogs() {
 		src := diagnoseLog{Path: file, Shared: diagnoseSharedLog(p.host.Host, name, file)}
 		command, err := logSnapshotCommand(file, "", "", "", "", "", 500, now)
 		if err != nil {

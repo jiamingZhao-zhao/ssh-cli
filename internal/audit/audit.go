@@ -84,12 +84,18 @@ type Record struct {
 	HighRisk       bool   `json:"high_risk"`
 	DeniedByPolicy bool   `json:"denied_by_policy"`
 	Reason         string `json:"reason,omitempty"`
+	TaskID         string `json:"task_id,omitempty"`
 	AgentMode      bool   `json:"agent_mode,omitempty"`
 	Actor          string `json:"actor,omitempty"`
 	// Source is cli or ui. It is assigned by the process that performed the
 	// operation. Callers must not copy it from a request body.
 	Source string `json:"source,omitempty"`
 }
+
+// Task IDs correlate local audit entries. They never convey authorization.
+var taskIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$`)
+
+func ValidTaskID(id string) bool { return taskIDPattern.MatchString(id) }
 
 // Actor returns SSH_CLI_ACTOR, or "cli" when it is unset.
 func Actor() string {
@@ -138,6 +144,9 @@ func DisplayTime(s string) string {
 func Append(dir string, rec Record) (Record, error) {
 	if strings.TrimSpace(dir) == "" {
 		return Record{}, fmt.Errorf("audit: empty config dir")
+	}
+	if rec.TaskID != "" && !ValidTaskID(rec.TaskID) {
+		return Record{}, fmt.Errorf("invalid audit task id")
 	}
 	now := time.Now()
 	if strings.TrimSpace(rec.Time) == "" {

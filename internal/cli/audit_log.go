@@ -123,10 +123,11 @@ func (a *App) logRemote(meta auditMeta, h config.ResolvedHost, dec guard.Decisio
 // commitAudit appends a record. keepGoing preserves a remote or policy failure
 // when the log itself cannot be written; a successful remote op fails closed.
 func (a *App) commitAudit(rec audit.Record, keepGoing bool) error {
+	rec.TaskID = a.TaskID
 	if a.uiAuditWarning != nil {
 		rec.Source, rec.Actor = audit.SourceUI, "ui"
-	} else if a.AgentProfile {
-		rec.AgentMode = true
+	} else {
+		rec.AgentMode = a.AgentProfile
 	}
 	if rec.Source == "" {
 		rec.Source = audit.SourceCLI
