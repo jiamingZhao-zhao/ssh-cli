@@ -19,6 +19,7 @@ import (
 // Filter selects records. Zero values do not constrain.
 // Until is exclusive. Since is inclusive.
 type Filter struct {
+	TaskID    string
 	AgentOnly bool
 	Hosts     []string
 	Groups    []string
@@ -397,6 +398,9 @@ func matchFields(rec Record, f Filter) bool {
 		return false
 	}
 	if f.Op != "" && rec.Op != f.Op {
+		return false
+	}
+	if f.TaskID != "" && rec.TaskID != f.TaskID {
 		return false
 	}
 	if f.AgentOnly && !rec.AgentMode {

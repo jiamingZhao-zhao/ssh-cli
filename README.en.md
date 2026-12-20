@@ -118,6 +118,46 @@ Replace `claude` with `codex`, `cursor`, `copilot` or `opencode` to select the p
 
 The skill supplies instructions. The agent still needs local command execution and access to the CLI, inventory and credentials in its execution environment. Cloud agents do not inherit SSH keys from your computer. Other Agent Skills hosts can use the same file in their documented discovery directories.
 
+### Hand off a diagnostic task and review its audit records
+
+Create a read-only plan in the workbench or request the same suggestions from the CLI. Planning makes no SSH connections. Check the host and environment before sharing the steps. Use the same configuration directory for execution and review.
+
+```sh
+ssh-cli task plan -H demo --task-id incident-42 --json
+ssh-cli task show incident-42 --json
+ssh-cli task list --issues --agent-mode
+ssh-cli task fleet gateway -H web1,web2 --env test --file-offset +08:00 --agent-mode
+ssh-cli task show incident-42 --markdown
+```
+
+Use the service directory to plan checks across 1–12 explicit hosts in one environment. Find recent tasks in the workbench, including tasks with only snapshots. Preview, copy or download the Chinese Markdown handoff. Check identifiers and host aliases before sharing.
+
+Keep `--task-id incident-42` on each authorized check. The review summarizes local audits and the latest two snapshots per target with the same task ID. It omits commands, output and disk paths. Start a retest from the task view to prefill the host, service, task ID and log offset. Confirm the target before starting the capture.
+
+### Prioritize follow-up checks
+
+```sh
+ssh-cli service coverage --max-age 24h --attention --agent-mode
+ssh-cli task list --since 168h --needs-retest --agent-mode
+ssh-cli snapshot latest -H demo --env test --service gateway --agent-mode
+ssh-cli snapshot trend -H demo --env test --service gateway --limit 12 --agent-mode
+ssh-cli task show incident-42 --markdown --redact
+```
+
+These commands only read local evidence. Check service coverage, find tasks missing a comparable pair and pick a baseline in the trend view. A redacted report replaces identifiers and removes timestamps. Review its contents before sharing. Use `ssh-cli snapshot prune --json` to preview old samples without deleting them.
+
+## Find a service and compare two observations
+
+Search the local inventory. The service directory lets you register a service or edit its port and log paths locally. Review the changes, confirm the target, then capture a baseline and repeat the capture at the next check. Compare the two returned IDs in chronological order.
+
+```sh
+ssh-cli service list --search gateway --env test --agent-mode
+ssh-cli snapshot take -H demo --service gateway --file-offset +08:00 --agent-mode
+ssh-cli snapshot diff <before-id> <after-id> --json
+```
+
+Only the capture connects over SSH. It saves plaintext measurements locally until explicitly removed. For missing measurements, inspect `before.gaps` and `after.gaps` for reasons and suggested checks. An individual systemd or TCP check cannot establish application health. See the [usage guide in Chinese](docs/usage.md#用快照对比复测结果).
+
 ## Commands you can use today
 
 ```sh

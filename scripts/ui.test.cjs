@@ -1563,3 +1563,473 @@ test('review never writes, conflicts keep the draft and remote comparisons never
   assert.equal(writes, 1); assert.equal(app.textEdit.version, 'base');
   assert.equal(app.textEdit.value, 'draft');
 });
+
+test('tasks correlate across hosts and time while concurrent investigations stay separate', () => {
+  const {sandbox}=fixture();
+  const groups=sandbox.groupInvestigations([
+    {id:'a', host:'api',task_id:'inc-2',time:'2026-01-01T08:00:00Z',agent_mode:true,status:'ok'},
+    {id:'b', host:'api',task_id:'inc-3',time:'2026-01-01T07:59:00Z',agent_mode:true,status:'ok'},
+    {id:'c', host:'api',time:'2026-01-01T07:58:00Z',agent_mode:true,status:'ok'},
+    {id:'d', host:'web',task_id:'inc-2',time:'2026-01-01T06:00:00Z',agent_mode:false,status:'denied'}
+  ]);
+  assert.equal(groups.length,3);
+  assert.deepEqual(Array.from(groups[0].steps,s=>s.id),['d','a']);
+  assert.deepEqual(Array.from(groups[0].hosts),['api','web']);
+  assert.equal(groups[0].issues,1);
+});
+
+test('task filter reaches the audit API before pagination and rejects malformed links',async()=>{
+  const {app,sandbox}=fixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  let url;
+  app.api=async path=>{url=path;return {};};
+  app.readJSON=async()=>({total:0,records:[]});
+  app.selectTask('incident.9');
+  await app.loadInvestigations(2);
+  const params=new URL(url,'http://localhost').searchParams;
+  assert.equal(params.get('taskId'),'incident.9');
+  assert.equal(params.get('source'),'cli');
+  assert.equal(params.get('page'),'2');
+  assert.equal(params.has('agentMode'),false);
+  app.selectTask('bad/id');
+  url=null;
+  await app.loadInvestigations();
+  assert.equal(url,null);
+  assert.ok(app.historyLog.error);
+  assert.equal(app.readHash('#investigations/%').view,'home');
+});
+
+test('plans only request local metadata and never reuse a stale target or service', async()=>{
+  const {app,sandbox}=hostFilterFixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  app.openDialog=()=>{};
+  app.catalog.hosts[0].services=['gateway'];
+  app.openTask('test-a','gateway');
+  const req=deferred();
+  let url;
+  app.api=async (path,opts)=>{url=path;assert.equal(opts.method,undefined);return req.promise;};
+  app.readJSON=async data=>data;
+  const loading=app.buildTask();
+  assert.match(url,/tasks\/plan\?alias=test-a&service=gateway&offset=%2B08%3A00/);
+  app.openTask('test-b','gateway');
+  req.resolve({plan:{host:'test-a',taskId:'ticket',service:'gateway',steps:[{}]}});
+  await loading;
+  assert.equal(app.taskDraft.service,'');
+  assert.equal(app.taskPrompt(),'');
+  app.taskDraft.plan={host:'test-b',env:'test',taskId:'ticket',steps:[{argv:['ssh-cli','policy','show']}],noDataOutflow:true};
+  assert.match(app.taskPrompt(),/仅核对本地策略/);
+  assert.doesNotMatch(app.taskPrompt(),/task show|ssh-cli status/);
+  app.resetTaskHost();
+  assert.equal(app.taskDraft.plan,null);
+});
+
+test('snapshot baseline pairs only compatible service and zone, missing data stays unknown',async()=>{
+ const {app,sandbox}=hostFilterFixture();
+ sandbox.URLSearchParams=URLSearchParams;
+ const a={id:'new',host:'test-a',env:'test',service:'gateway',offset:'+08:00',at:'2026-01-01T00:00:00.125Z',port:8080,logSources:1};
+ app.samples.items=[a,{...a,id:'other',service:'auth'},{...a,id:'wrong',offset:'+00:00'},{...a,id:'old',at:'2026-01-01T00:00:00Z'}];
+ let path;
+ app.api=async url=>{path=url;return {}};
+ app.readJSON=async()=>({diff:{rows:[]}});
+ await app.pickSamples();
+ assert.equal(path,'/api/snapshots/diff?from=old&to=new');
+ assert.equal(app.singleMeasurements().find(x=>x.key==='tcp:8080').value,'—');
+ assert.equal(app.singleMeasurements().at(-1).value,'证据不足');
+ app.samples.alias='test-b';
+ app.sampleTargetChanged(true);
+ assert.equal(app.samples.diff,null);
+ assert.equal(app.samples.from,'');
+ assert.equal(app.samples.to,'');
+});
+
+test('a late local comparison cannot replace a newer selection',async()=>{
+ const {app,sandbox}=fixture();
+ sandbox.URLSearchParams=URLSearchParams;
+ const pending=deferred();
+ app.api=async url=>url.includes('from=A')?pending.promise:{diff:{id:'new'}};
+ app.readJSON=async data=>data;
+ Object.assign(app.samples,{from:'A',to:'B'});
+ const old=app.compareSamples();
+ app.samples.from='C';await app.compareSamples();
+ pending.resolve({diff:{id:'old'}});await old;
+ assert.equal(app.samples.diff.id,'new');
+});
+
+test('service directory filters local declarations by port and shared resources',()=>{
+ const {app}=hostFilterFixture();
+ app.catalog.hosts[0].serviceIndex=[{name:'web',port:80,logs:1,sharedLogs:1},{name:'api',port:8080,logs:1}];
+ app.catalog.hosts[1].serviceIndex=[{name:'worker',logs:1}];
+ app.directory.query='80';
+ assert.equal(app.serviceRows().length,1);
+ app.directory.query='';app.directory.attention=true;
+ assert.deepEqual(Array.from(app.serviceRows(),x=>x.name),['web','worker']);
+});
+
+function registrationFixture() {
+  const {app,sandbox}=hostFilterFixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  app.openDialog=key=>{app.dialog[key]=true};
+  app.toast=app.restoreDialogFocus=()=>{};
+  app.readJSON=async data=>data;
+  app.catalog.hosts[0].services=['gateway'];
+  app.api=async()=>({version:'v1',group:'app-test',env:'test',service:{port:8080,logs:['/app.log']}});
+  return app;
+}
+
+test('service registration previews removals, rejects invalid and duplicate paths and cancels locally',async()=>{
+  const app=registrationFixture();
+  let writes=0;
+  app.postJSON=async()=>{writes++};
+  await app.openRegistration({alias:'test-a',name:'gateway'});
+  assert.equal(app.canRegister(),false);
+  const d=app.registration;
+  d.port='65536';
+  assert.equal(app.canRegister(),false);
+  d.port='8081';
+  d.logs='/app.log\n/./app.log';
+  assert.match(app.registrationProblem(),/重复/);
+  await app.saveRegistration();
+  d.logs='/'+'字'.repeat(171);
+  assert.match(app.registrationProblem(),/512/);
+  d.logs='/app/../bad';
+  assert.equal(app.canRegister(),false);
+  d.logs='/new.log';
+  assert.deepEqual(Array.from(app.registrationChanges(),x=>x.kind),['port','remove','add']);
+  app.closeDialogs();
+  assert.equal(writes,0);
+  assert.equal(app.registration.logs,'');
+  assert.equal(app.registration.version,'');
+});
+
+test('stale registration reads cannot move a draft to a different host',async()=>{
+  const app=registrationFixture(),pending=deferred();
+  app.api=async url=>url.includes('test-a')?pending.promise:{version:'new',group:'app-test',env:'test'};
+  app.diagnosis.alias='test-a';
+  const old=app.openRegistration();
+  app.registration.alias='test-b';
+  await app.readRegistration();
+  pending.resolve({version:'old'});
+  await old;
+  assert.equal(app.registration.version,'new');
+  let sent,refreshes=0;
+  app.loadCatalog=async()=>refreshes++;
+  app.postJSON=async(path,body)=>{assert.equal(path,'/api/services/registration');sent=body};
+  Object.assign(app.registration,{name:'worker',logs:'/worker.log'});
+  await app.saveRegistration();
+  assert.equal(sent.alias,'test-b');
+  assert.equal(sent.version,'new');
+  assert.equal(sent.port,0);
+  assert.equal(sent.original,'');
+  assert.equal(refreshes,1);
+  assert.equal(app.diagnosis.alias,'test-b');
+  assert.equal(app.diagnosis.name,'worker');
+  assert.equal(app.dialog.registration,false);
+});
+
+test('registration conflicts keep input and prevent resubmitting a stale edit',async()=>{
+  const app=registrationFixture(),pending=deferred();
+  await app.openRegistration({alias:'test-a',name:'gateway'});
+  let n=0;
+  app.postJSON=()=>{n++;return pending.promise};
+  app.registration.port='8123';
+  const save=app.saveRegistration();
+  app.closeDialogs();
+  assert.equal(app.dialog.registration,true);
+  pending.reject(Object.assign(new Error('配置已变更'),{versionConflict:true}));
+  await save;
+  assert.equal(app.registration.port,'8123');
+  assert.equal(app.registration.error,'配置已变更');
+  await app.saveRegistration();
+  assert.equal(n,1);
+});
+
+test('task snapshots follow host and task, independent of audit source and page',async()=>{
+  const {app,sandbox}=fixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  app.selectTask('incident-42');
+  Object.assign(app.historyLog,{mode:'agent',alias:'test-a'});
+  const requests=[];
+  app.api=async path=>{
+    requests.push(path);
+    return path.startsWith('/api/tasks/') ? {taskId:'incident-42',snapshotReview:{status:'ok',total:2,targets:[{status:'compared',changes:{unknown:1,recovered:1}}]}} : {records:[],total:0};
+  };
+  app.readJSON=async data=>data;
+  await app.loadInvestigations(2);
+  assert.ok(requests.includes('/api/tasks/snapshots?taskId=incident-42&host=test-a'));
+  assert.equal(app.historyLog.groups.length,0);
+  assert.equal(app.taskSamples.total,2);
+  assert.deepEqual(Array.from(app.taskSampleStatus(app.taskSamples.targets[0]),x=>x.key),['recovered','unknown']);
+  app.selectTask('');
+  await app.loadInvestigations();
+  assert.equal(requests.length,3);
+  assert.equal(app.taskSamples.total,0);
+});
+
+test('task snapshot reads discard superseded targets and keep audit results on store failure',async()=>{
+  const {app,sandbox}=fixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  const stale=deferred();
+  app.api=async path=>path.startsWith('/api/audit') ? {total:1,records:[{id:'a',host:'box'}]} :
+    path.includes('taskId=old') ? stale.promise : {taskId:'new',snapshotReview:{status:'unavailable'}};
+  app.readJSON=async data=>data;
+  app.selectTask('old');
+  const first=app.loadInvestigations();
+  app.selectTask('new');
+  await app.loadInvestigations();
+  stale.resolve({taskId:'old',snapshotReview:{status:'ok',total:2,targets:[{}]}});
+  await first;
+  assert.equal(app.historyLog.total,1);
+  assert.equal(app.taskSamples.total,0);
+  assert.match(app.taskSamples.error,/无法读取/);
+});
+
+test('task comparison requires both selected IDs and the same task, without fallback after deletion',async()=>{
+  const {app,sandbox}=fixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  app.selectTask('test');
+  const pair={status:'compared',latest:{id:'b'},previous:{id:'a'}};
+  const late=deferred();
+  app.api=async path=>{assert.equal(path,'/api/snapshots/diff?from=a&to=b');return late.promise};
+  app.readJSON=async data=>data;
+  const old=app.toggleTaskDiff(pair);
+  await app.toggleTaskDiff(pair);
+  late.resolve({diff:{before:{taskId:'test',id:'a'},after:{taskId:'test',id:'b'}}});
+  await old;
+  assert.equal(app.taskSamples.detail,null);
+  app.api=async()=>({diff:{before:{taskId:'other',id:'a'},after:{taskId:'test',id:'b'}}});
+  await app.toggleTaskDiff(pair);
+  assert.match(app.taskSamples.detailError,/不一致/);
+  await app.toggleTaskDiff(pair);
+  app.api=async()=>{throw Error('snapshot not found')};
+  await app.toggleTaskDiff(pair);
+  assert.match(app.taskSamples.detailError,/已删除/);
+  assert.equal(app.taskSamples.detail,null);
+});
+
+test('task retest restores host, service and timezone, excluding snapshots from other tasks or environments',async()=>{
+  const {app,sandbox}=hostFilterFixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  app.catalog.hosts[0].services=['gateway'];
+  app.selectTask('case-9');
+  let view='',posted;
+  app.show=v=>view=v;
+  app.toast=()=>{};
+  const target={host:'test-a',env:'test',service:'gateway',offset:'+00:00'};
+  const baseline={...target,id:'old',taskId:'case-9'};
+  app.samples.items=[{...baseline,id:'other-env',env:'prod'},{...baseline,id:'other-task',taskId:'case-10'},baseline];
+  app.openTaskCapture(target);
+  assert.equal(view,'snapshots');
+  assert.equal(app.samples.offset,'+00:00');
+  assert.equal(app.samples.taskId,'case-9');
+  assert.deepEqual(Array.from(app.sampleChoices(),x=>x.id),['old']);
+  await app.pickSamples();
+  assert.equal(app.samples.from,'');
+  app.api=async url=>{assert.equal(url,'/api/snapshots/diff?from=old&to=new');return {diff:{rows:[]}}};
+  app.readJSON=async data=>data;
+  app.postRead=async(url,body)=>{
+    assert.equal(url,'/api/snapshots/take');
+    posted=body;
+    return {item:{...baseline,id:'new'}};
+  };
+  await app.captureSample();
+  assert.deepEqual({...posted},{alias:'test-a',expectedEnv:'test',service:'gateway',offset:'+00:00',taskId:'case-9'});
+  assert.equal(app.samples.from,'old');
+  assert.equal(app.samples.to,'new');
+  app.samples.service='';
+  app.sampleTargetChanged(false);
+  assert.equal(app.samples.taskId,'');
+});
+
+test('first task target selection keeps the ID, subsequent switches and navigation clear it',()=>{
+  const {app}=hostFilterFixture();
+  app.show=app.toast=app.stopMonitor=()=>{};
+  app.selectTask('incident-42');
+  app.openTaskCapture();
+  app.samples.alias='test-a';
+  app.sampleTargetChanged(true);
+  app.samples.service='gateway';
+  app.sampleTargetChanged(false);
+  assert.equal(app.samples.taskId,'incident-42');
+  app.samples.alias='test-b';
+  app.sampleTargetChanged(true);
+  assert.equal(app.samples.taskId,'');
+  app.changeSampleTask('case-1');
+  app.changeTool('home');
+  assert.equal(app.samples.taskId,'');
+  app.openSnapshots('test-b');
+  assert.equal(app.samples.taskId,'');
+});
+
+test('task capture rejects missing targets and malformed IDs before submitting',async()=>{
+  const {app}=hostFilterFixture();
+  let opened=0,writes=0;
+  app.show=()=>opened++;
+  app.toast=()=>{};
+  app.postRead=async()=>{writes++};
+  app.selectTask('case-1');
+  app.openTaskCapture({host:'test-a',service:'missing',env:'test'});
+  app.openTaskCapture({host:'test-a',env:'prod'});
+  assert.equal(opened,0);
+  app.samples.alias='test-a';
+  for(const bad of ['bad/id','a'.repeat(65),' a','bad id']){
+    app.changeSampleTask(bad);
+    assert.ok(app.sampleTaskError());
+    await app.captureSample();
+  }
+  assert.equal(writes,0);
+  app.changeSampleTask('');
+  assert.equal(app.sampleTaskError(),'');
+});
+
+test('snapshot explanations retain the side of each gap, merge equal causes and ignore untrusted hints',()=>{
+  const {app}=fixture();
+  const shared={metric:'exceptions15m',reason:'shared',next:'private-text'};
+  const rows=app.sampleGapRows({gaps:[shared,{metric:'memory',reason:'exit_127'}]},
+    {gaps:[shared,{metric:'exceptions15m',reason:'window_short'},{metric:'cpu',reason:'constructor'}]});
+  assert.deepEqual(Array.from(rows,x=>x.side),['两次','基线','复测','复测']);
+  assert.match(rows[0].title,/共用/);
+  assert.match(rows[1].title,/127/);
+  assert.match(rows[2].hint,/500/);
+  assert.match(rows[3].title,/未取得/);
+  assert.doesNotMatch(JSON.stringify(rows),/private-text/);
+  assert.equal(app.sampleGapRows({gaps:[shared]})[0].side,'本次');
+  assert.equal(app.sampleGapRows(undefined,{}).length,0);
+});
+
+test('failed capture separates missing evidence from storage and preserves history',async()=>{
+  const {app}=hostFilterFixture();
+  Object.assign(app.samples,{alias:'test-a',items:[{id:'prior'}]});
+  app.postRead=async()=>{throw Object.assign(Error('private'),{capture:{stage:'no_data',gaps:[{metric:'cpu',reason:'blocked'}]}})};
+  await app.captureSample();
+  assert.match(app.samples.error,/未保存快照/);
+  assert.match(app.samples.error,/策略限制/);
+  assert.doesNotMatch(app.samples.error,/private/);
+  assert.equal(app.samples.items.length,1);
+  assert.match(app.captureError({capture:{stage:'save'}}),/保存失败/);
+});
+
+test('service hints name distinct port and log peers without paths',()=>{
+  const {app}=fixture();
+  assert.equal(app.serviceHints({port:80,logs:1,sharedPort:true,sharedLogs:1,portPeers:['api'],logPeers:['jobs','web']}),'端口共用 api · 日志共用 jobs、web');
+});
+
+test("recent tasks keep the newest search and support snapshot-only history", async () => {
+  const {app,sandbox}=hostFilterFixture();
+  sandbox.URLSearchParams=URLSearchParams;
+  const late=deferred();
+  app.readJSON=async x=>x;
+  app.api=async url=>url.includes("issues=true") ? {result:{tasks:[{taskId:"snap",audits:0}]}} : late.promise;
+  const first=app.findTasks(1);
+  app.recent.issues=true;
+  await app.findTasks(1);
+  late.resolve({result:{tasks:[]}});
+  await first;
+  assert.equal(app.recent.result.tasks[0].taskId,"snap");
+  app.closeDialogs=()=>{};
+  app.show=path=>assert.equal(path,"investigations/snap");
+  app.resumeTask("snap");
+});
+
+test("changing fleet scope drops hosts and invalidates pending plans",async()=>{
+ const {app}=hostFilterFixture();
+ app.catalog.hosts=[{alias:"a",env:"dev",serviceIndex:[{name:"web"}]},{alias:"b",env:"test",serviceIndex:[{name:"web"}]}];
+ Object.assign(app.fleet,{env:"dev",service:"web",hosts:["a"]});
+ assert.equal(app.fleetHosts().length,1);
+ const late=deferred();
+ app.postRead=()=>late.promise;
+ const pending=app.planFleet();
+ app.fleet.env="test";app.changeFleetScope(true);
+ late.resolve({plan:{taskId:"old",env:"dev",service:"web",plans:[{host:"a"}]},text:"stale"});
+ await pending;
+ assert.equal(app.fleet.hosts.length,0);
+ assert.equal(app.fleet.text,"");
+ assert.equal(app.fleet.error,"");
+ assert.equal(app.fleetHosts()[0].alias,"b");
+});
+
+test("report matches exact task and host, never reuses an old preview",async()=>{
+ const {app,sandbox}=hostFilterFixture();
+ sandbox.URLSearchParams=URLSearchParams;
+ app.openDialog=()=>{};
+ app.readJSON=async x=>x;
+ Object.assign(app.historyLog,{taskId:"incident",alias:"a"});
+ app.api=async url=>{assert.match(url,/taskId=incident&host=a/);return {taskId:"incident",host:"a",markdown:"current"}};
+ await app.openReport();
+ assert.equal(app.handoff.text,"current");
+ app.api=async()=>({taskId:"incident",host:"b",markdown:"wrong"});
+ await app.openReport();
+ assert.equal(app.handoff.text,"");
+ assert.ok(app.handoff.error);
+});
+
+test("switching to a masked handoff discards a late unmasked response",async()=>{
+ const {app,sandbox}=hostFilterFixture();
+ sandbox.URLSearchParams=URLSearchParams;
+ app.openDialog=()=>{};
+ app.readJSON=async x=>x;
+ app.historyLog.taskId="sensitive";
+ const late=deferred();
+ app.api=url=>url.includes("redact=true")?{redacted:true,markdown:"safe"}:late.promise;
+ const old=app.openReport();
+ await app.openReport(true);
+ late.resolve({taskId:"sensitive",host:"",markdown:"private"});
+ await old;
+ assert.equal(app.handoff.text,"safe");
+ assert.equal(app.handoff.redacted,true);
+});
+
+test("pending retest filter includes incompatible pairs beyond the first three targets",async()=>{
+ const {app,sandbox}=hostFilterFixture();
+ sandbox.URLSearchParams=URLSearchParams;
+ app.taskSamples.targets=["compared","compared","compared","single","same_time","scope_changed"].map(status=>({status}));
+ app.taskSamples.pending=true;
+ assert.equal(app.taskSampleTargets().length,3);
+ assert.equal(app.taskSampleTargets()[0].status,"single");
+ app.recent.since="168h";app.recent.pending=true;
+ let request;
+ app.api=url=>{request=url;return {result:{tasks:[]}}};
+ app.readJSON=async x=>x;
+ await app.findTasks(1);
+ assert.match(request,/since=168h&pending=true/);
+});
+
+test("trend distinguishes missing metrics, actual zero and the fixed endpoint",()=>{
+ const {app}=hostFilterFixture();
+ app.trend.points=[{id:"a",cpuPercent:null},{id:"b",cpuPercent:0},{id:"c",cpuPercent:57}];
+ app.trend.anchor="c";app.samples.to="c";app.samples.items=app.trend.points;
+ app.formatTime=()=>"t";
+ const rows=app.trendRows();
+ assert.equal(rows[0].label,"未知");assert.equal(rows[1].label,"0%");assert.equal(rows[2].width,"57%");
+ app.closeDialogs=()=>{};app.compareSamples=()=>{};
+ app.compareTrend("c");assert.equal(app.samples.from,"");
+ app.compareTrend("b");assert.equal(app.samples.from,"b");
+});
+
+test("coverage requires a current registration before prefilling capture",()=>{
+ const {app}=hostFilterFixture();
+ app.catalog.hosts=[{alias:"a",env:"test",services:["web"]}];
+ let selected;
+ app.closeDialogs=()=>{};app.openSnapshots=(...args)=>{selected=args};
+ app.prepareCapture({env:"prod",host:"a",service:"web"});
+ assert.ok(app.coverage.error);assert.equal(selected,undefined);
+ app.prepareCapture({env:"test",host:"a",service:"web"});
+ assert.equal(selected[1],"web");
+ assert.match(app.coverageLabel({status:"current",signals:["port_closed"]}),/未监听/);
+});
+
+test("prune preview honors the selected task, never reuses approval or retries a lost apply",async()=>{
+ const {app}=hostFilterFixture();
+ app.catalog.hosts=[{alias:"a",env:"test"}];
+ app.samples.alias="a";app.samples.taskId="incident";
+ app.openDialog=()=>{};
+ let calls=0;
+ app.postRead=async(url,body)=>{
+   if(url.endsWith("/apply")){calls++;throw Error("lost")}
+   assert.equal(body.hostOnly,true);assert.equal(body.taskId,"incident");assert.equal(body.env,"test");
+   return {plan:{token:"test",rule:body,candidates:[{id:"123"}]}};
+ };
+ await app.openPrune();await app.applyPrune();assert.equal(calls,0);
+ app.prune.accepted=true;await app.previewPrune();assert.equal(app.prune.accepted,false);
+ app.prune.accepted=true;await app.applyPrune();await app.applyPrune();
+ assert.equal(calls,1);assert.equal(app.prune.plan,null);assert.match(app.prune.error,/勿自动重试/);
+});

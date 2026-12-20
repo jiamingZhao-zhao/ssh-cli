@@ -118,6 +118,46 @@ Windows PowerShell：
 
 Skill 是操作说明；Agent 仍需有本地命令执行能力，且在其运行环境中能找到 CLI、主机配置和凭据。云端 Agent 不会自动获得你电脑上的 SSH 密钥。其他支持 Agent Skills 标准的工具也可手动安装同一份文件，目录以各自文档为准。
 
+### 把一次排查交给 Agent，再按编号回看
+
+在工作台的「Agent 排查」生成只读计划，或用命令行取得同一组建议。生成计划不会连接主机。复制前核对主机和环境，运行时沿用同一配置目录。
+
+```sh
+ssh-cli task plan -H demo --task-id incident-42 --json
+ssh-cli task show incident-42 --json
+ssh-cli task list --issues --agent-mode
+ssh-cli task fleet gateway -H web1,web2 --env test --file-offset +08:00 --agent-mode
+ssh-cli task show incident-42 --markdown
+```
+
+Agent 执行获准的检查时沿用 `--task-id incident-42`。回看命令汇总本地审计和带相同编号的快照。工作台可展开最近两次采样的变化，点「复测」能[沿用任务编号和目标](docs/usage.md#在工作台关联任务并复测)。详见[任务交接说明](docs/usage.md#用任务编号交接排查)。
+
+在「服务诊断 → 同服务排查」勾选同一环境的主机，核对后复制多机计划。忘了编号可从「Agent 排查 → 最近任务」找回，有本地记录后可预览、复制或下载[交接报告](docs/usage.md#找回任务并导出交接报告)。报告保留任务编号、别名和环境，分享前请复核。
+
+### 哪些服务值得优先复测？
+
+```sh
+ssh-cli service coverage --max-age 24h --attention --agent-mode
+ssh-cli task list --since 168h --needs-retest --agent-mode
+ssh-cli snapshot latest -H demo --env test --service gateway --agent-mode
+ssh-cli snapshot trend -H demo --env test --service gateway --limit 12 --agent-mode
+ssh-cli task show incident-42 --markdown --redact
+```
+
+工作台在「服务诊断 → 快照覆盖」列出缺少证据的目标，在「最近任务」筛选待复测任务。打开「快照对比 → 指标趋势」可将历史采样设为基线。以上命令只读本地数据。分享前可隐藏名称、任务编号和时间。空间不足时先看[清理预览](docs/usage.md#预览和清理旧快照)。
+
+## 只知道服务名，怎么找到机器并验证恢复？
+
+在工作台的「服务诊断」里搜索服务名，缺少端口或日志时可以直接[编辑本地登记](docs/usage.md#在工作台登记或编辑服务)。核对主机和环境后进入「快照对比」。故障时和复测时各采一次，就能对照资源、systemd、端口和日志异常数。
+
+```sh
+ssh-cli service list --search gateway --env test --agent-mode
+ssh-cli snapshot take -H demo --service gateway --file-offset +08:00 --agent-mode
+ssh-cli snapshot diff <before-id> <after-id> --json
+```
+
+目录和对比只读本机数据。采集会连接主机并把指标明文保存在本机。缺少指标时，可查看[缺失原因和复核建议](docs/usage.md#看懂缺失的快照指标)。详见[快照说明](docs/usage.md#用快照对比复测结果)和[迭代记录](docs/iterations.md)。
+
 ## 一些马上能用的命令
 
 ```sh

@@ -458,7 +458,7 @@ function sshui() {
     selected: {},
     tagDraft: {},
     tagBulk: {},
-    dialog: { host: false, group: false, policy: false, env: false, batch: false, detail: false, proc: false, text: false, confirm: false },
+    dialog: { prune:false, coverage:false, trend:false, report:false, fleet:false, recent:false, registration:false, task:false, host: false, group: false, policy: false, env: false, batch: false, detail: false, proc: false, text: false, confirm: false },
     confirmView: { message: "", value: "", kind: "text", detail: "" },
     bundleYaml: "",
     bundleImport: "",
@@ -547,7 +547,7 @@ function sshui() {
     detailText: "",
     overview: { days: [], ops: [] },
     titles: {
-      monitor: "多机监控", diagnose: "服务诊断", commands: "常用命令", investigations: "Agent 排查",
+      snapshots:"快照对比", monitor: "多机监控", diagnose: "服务诊断", commands: "常用命令", investigations: "Agent 排查",
       home: "工作台概览",
       terminal: "终端",
       hosts: "主机",
@@ -565,7 +565,7 @@ function sshui() {
       settings: "设置"
     },
     viewAlias: {
-      monitor: "monitor", diagnose: "diagnose", commands: "commands", investigations: "investigations",
+      snapshots:"snapshots", monitor: "monitor", diagnose: "diagnose", commands: "commands", investigations: "investigations",
       "": "home",
       home: "home",
       terminal: "terminal",
@@ -605,14 +605,12 @@ function sshui() {
         const title = el.querySelector(".modal-title");
         if (title) { title.id = "dialog-title-" + i; el.setAttribute("aria-labelledby", title.id); }
       });
-      const parsed = this.readHash(location.hash.replace(/^#/, ""));
-      this.show(parsed.view || "home");
+      this.show(location.hash || "home");
       this.loadCatalog();
       this.loadAudit();
       this.loadSessions();
       window.addEventListener("hashchange", () => {
-        const next = this.readHash(location.hash.replace(/^#/, ""));
-        this.show(next.view || "home");
+        this.show(location.hash || "home");
       });
       document.addEventListener("keydown", (ev) => {
         if (ev.isComposing || ev.keyCode === 229) return;
@@ -762,7 +760,8 @@ function sshui() {
       const raw = String(name || "").replace(/^#/, "");
       const slash = raw.indexOf("/");
       if (slash === -1) return { view: raw, arg: "" };
-      return { view: raw.slice(0, slash), arg: decodeURIComponent(raw.slice(slash + 1)) };
+      try { return { view: raw.slice(0, slash), arg: decodeURIComponent(raw.slice(slash + 1)) }; }
+      catch { return { view:"home", arg:"" }; }
     },
 
     is(name) {
@@ -780,10 +779,12 @@ function sshui() {
       const view = this.viewAlias[parsed.view] || "home";
       if (this.hostPickerOpen && view !== "terminal") this.closeHostPicker();
       if (view === "host" && parsed.arg) this.currentHost = parsed.arg;
+      if (view === "investigations") this.selectTask(parsed.arg);
       this.view = view;
       this.changeTool(view);
       this.navOpen = false;
-      const hash = view === "host" && this.currentHost ? "#host/" + encodeURIComponent(this.currentHost) : "#" + view;
+      const argument = view === "host" ? this.currentHost : view === "investigations" ? this.historyLog.taskId : "";
+      const hash = "#" + view + (argument ? "/" + encodeURIComponent(argument) : "");
       if (location.hash !== hash) history.replaceState(null, "", hash);
       if (view !== "home") destroyCharts();
       if (view === "home") this.loadDashboard();
@@ -891,7 +892,11 @@ function sshui() {
 
     async readJSON(res) {
       const data = await this.parseJSON(res);
-      if (!res.ok || data.ok === false) throw new Error(friendlyError(data && data.error, res.statusText));
+      if (!res.ok || data.ok === false) {
+        const err = new Error(friendlyError(data && data.error, res.statusText));
+        if (data?.capture) err.capture = data.capture;
+        throw err;
+      }
       return data;
     },
 
@@ -4540,6 +4545,21 @@ function sshui() {
       if (this.hostPickerOpen) { this.closeHostPicker(); return; }
       if (this.dialog.confirm) { this.answerPrompt(false); return; }
       if (this.dialog.text) { this.closeFileText(); return; }
+      if (this.dialog.registration) {
+        if (this.registration.busy) return;
+        this.registration.seq++;
+        this.registration = registrationDraft();
+      }
+      if (this.dialog.prune) {
+        if (this.prune.applying) return;
+        this.abortRead("prune");
+      }
+      if (this.dialog.coverage) this.abortRead("coverage");
+      if (this.dialog.trend) this.abortRead("trend");
+      if (this.dialog.report) this.abortRead("report");
+      if (this.dialog.fleet) this.abortRead("fleet");
+      if (this.dialog.recent) this.abortRead("recent");
+      if (this.dialog.task) this.abortRead("taskPlan");
       Object.keys(this.dialog).forEach((key) => { this.dialog[key] = false; });
       this.restoreDialogFocus();
     },

@@ -52,7 +52,7 @@ Stop the UI with Ctrl-C. There is no background daemon.`,
 			fmt.Fprintf(a.Err, "ssh-cli ui listening on http://%s\n", addr)
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 			defer stop()
-			if err := ui.Serve(ctx, addr, a.Dir, remote, bearer, diagnoseForUI); err != nil {
+			if err := ui.Serve(ctx, addr, a.Dir, remote, bearer, diagnoseForUI, snapshotForUI); err != nil {
 				return exitcode.New(exitcode.Usage, "%s", err.Error())
 			}
 			return nil

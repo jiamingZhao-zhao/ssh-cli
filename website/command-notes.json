@@ -247,6 +247,139 @@
       "noteZh": "--enable 单独使用仍不拦截；需 --rule、--all 或额外 --deny。缺省范围仅 prod；关闭或缩小拦截需要确认短语 dangerous。",
       "noteEn": "--enable alone blocks nothing. Select rules, --all or extra --deny. The default scope is prod; shrinking enforcement requires the dangerous confirmation phrase."
     },
+    "snapshot": {
+      "title": "资源与服务快照",
+      "effect": "group",
+      "example": "ssh-cli snapshot --help",
+      "noteZh": "采集一台主机的指标，保存在本机供复测时对比。",
+      "noteEn": "Capture metrics for one host and compare follow-up samples locally."
+    },
+    "snapshot-take": {
+      "title": "采集一次快照",
+      "effect": "mixed",
+      "example": "ssh-cli snapshot take -H demo --service gateway --file-offset +08:00 --agent-mode",
+      "noteZh": "需要验证主机密钥。通过只读检查采集指标，写入本地快照。省略服务名可单独采集主机资源。",
+      "noteEn": "Requires a verified host key. Runs read-only checks and saves a local sample. Omit the service for host metrics only."
+    },
+    "snapshot-list": {
+      "title": "查找本地快照",
+      "effect": "local-read",
+      "example": "ssh-cli snapshot list -H demo --service gateway --json",
+      "noteZh": "从新到旧列出快照，可按任务编号过滤，不连接主机。",
+      "noteEn": "List local samples newest first. Filter by task ID without SSH."
+    },
+    "snapshot-diff": {
+      "title": "对比两次快照",
+      "effect": "local-read",
+      "example": "ssh-cli snapshot diff <before-id> <after-id> --json",
+      "noteZh": "按时间从早到晚传入两个编号。查看 before.gaps 和 after.gaps 中的缺失原因与复核建议。单项恢复不能证明业务恢复。",
+      "noteEn": "Compare two local samples in chronological order. Check before.gaps and after.gaps for missing evidence and suggested checks. A recovered check alone cannot confirm service health."
+    },
+    "service-coverage": {
+      "title": "查看服务快照覆盖",
+      "effect": "local-read",
+      "example": "ssh-cli service coverage --max-age 24h --attention --agent-mode",
+      "noteZh": "按当前登记核对最新本地快照，提示过期、范围变化和待核实信号。时效不能代表健康状态。",
+      "noteEn": "Compare current registrations with the latest retained snapshots. Freshness alone cannot establish service health."
+    },
+    "snapshot-latest": {
+      "title": "直接对比最近两次采样",
+      "effect": "local-read",
+      "example": "ssh-cli snapshot latest -H demo --env test --service gateway --agent-mode",
+      "noteZh": "指定主机与环境或单独给出 --anchor。仅 status 为 compared 时读取 diff。",
+      "noteEn": "Select a host and environment or use --anchor alone. Only the compared status includes a diff."
+    },
+    "snapshot-trend": {
+      "title": "查看连续快照趋势",
+      "effect": "local-read",
+      "example": "ssh-cli snapshot trend -H demo --env test --service gateway --limit 12 --agent-mode",
+      "noteZh": "指标按时间正序输出。缺失值保留为 null，遇到范围或时间冲突时停止。",
+      "noteEn": "List comparable samples oldest first. Missing values stay null. Inspect stop before drawing conclusions."
+    },
+    "snapshot-prune": {
+      "title": "预览或清理过期快照",
+      "effect": "local-write",
+      "example": "ssh-cli snapshot prune --older-than-days 30 --keep 3 --json",
+      "noteZh": "默认只预览。核对范围和编号后，使用相同参数和 --apply 加预览令牌才会永久删除。",
+      "noteEn": "Preview by default. Only use --apply with the reviewed token and identical filters after approval. Removal is permanent."
+    },
+    "snapshot-remove": {
+      "title": "删除一条本地快照",
+      "effect": "local-write",
+      "example": "ssh-cli snapshot remove <id>",
+      "noteZh": "按完整编号永久删除单条本地记录，执行前请核对编号。",
+      "noteEn": "Verify the full ID before permanently deleting one local sample."
+    },
+    "service-list": {
+      "title": "查找已登记服务",
+      "effect": "local-read",
+      "example": "ssh-cli service list --search gateway --port 8080 --agent-mode",
+      "noteZh": "从本地配置查找服务。加 --attention 筛选缺少登记项或共用日志、端口的服务。用 --shared-with gateway 查同机共用资源的其他服务。",
+      "noteEn": "Search local inventory. Use --attention to find missing details, shared logs or shared ports. Use --shared-with gateway to find peers on the same host."
+    },
+    "task": {
+      "title": "排查计划与回看",
+      "effect": "group",
+      "example": "ssh-cli task --help",
+      "noteZh": "先用 plan 获取建议，再用同一编号回看本地审计。编号仅用于关联记录。",
+      "noteEn": "Use plan for suggested steps and show to review local audits. IDs are correlation labels only."
+    },
+    "task-plan": {
+      "title": "生成只读排查计划",
+      "effect": "local-read",
+      "example": "ssh-cli task plan -H demo --json",
+      "noteZh": "指定单台主机。每步提供 argv 和是否访问远端。仅生成计划，实际运行时仍要核对目标和策略。",
+      "noteEn": "Select one explicit alias. Each step describes its argv and whether it contacts the host. Check the target and policy before running any step."
+    },
+    "task-list": {
+      "title": "查找最近任务",
+      "effect": "local-read",
+      "example": "ssh-cli task list --search gateway --issues --agent-mode",
+      "noteZh": "按编号或主机别名查找本地任务。--issues 只看含非 ok CLI 审计的任务。用 --since 限定时间，--needs-retest 查找缺可比快照的任务。",
+      "noteEn": "Find tasks by ID or host alias in retained CLI audits and snapshots. Use --issues for tasks with a non-ok CLI audit. Use --since to narrow the window and --needs-retest to find missing pairs. Check snapshotStatus."
+    },
+    "task-fleet": {
+      "title": "生成同服务多机排查计划",
+      "effect": "local-read",
+      "example": "ssh-cli task fleet gateway -H web1,web2 --env test --file-offset +08:00 --agent-mode",
+      "noteZh": "明确指定同一环境的 1 至 12 台主机。每台必须登记该服务。计划共用一个任务编号，加 --capture 改为快照采集建议。不会自动执行。",
+      "noteEn": "Select 1 to 12 explicit hosts in one environment with the same registered service. Plans share a task ID. Use --capture to suggest snapshot collection. No steps run automatically."
+    },
+    "task-show": {
+      "title": "回看任务审计与快照变化",
+      "effect": "local-read",
+      "example": "ssh-cli task show incident-42 --json",
+      "noteZh": "默认返回最近 50 条审计，并汇总同一任务每个目标最近两次快照的变化。只读本地记录，省略命令、输出和磁盘路径。加 --markdown 导出交接摘要，配合 --redact 隐藏标识符和时间。",
+      "noteEn": "Shows the latest 50 audits by default and summarizes the latest two snapshots per target for this task. Excludes commands, output and disk paths. Use --markdown for a handoff covering all matches. Add --redact to mask identifiers and omit timestamps."
+    },
+    "host-service": {
+      "title": "管理主机上的服务登记",
+      "effect": "group",
+      "example": "ssh-cli host service --help",
+      "noteZh": "本地主机清单中的服务信息供诊断和日志查询使用。",
+      "noteEn": "Service metadata in the local inventory supports diagnostics and log queries."
+    },
+    "host-service-set": {
+      "title": "登记服务端口和日志",
+      "effect": "local-write",
+      "example": "ssh-cli host service set demo gateway --port 8080 --log /var/log/gateway.log",
+      "noteZh": "只更新本地登记。重复使用 --log 指定完整路径列表，替换原有列表。",
+      "noteEn": "Updates the local inventory only. Repeat --log with the full set of absolute paths to replace the previous list."
+    },
+    "host-service-unset": {
+      "title": "取消服务登记",
+      "effect": "local-write",
+      "example": "ssh-cli host service unset demo gateway",
+      "noteZh": "只移除本地登记，远端进程和日志保持不变。",
+      "noteEn": "Removes local metadata only. The remote process and logs remain unchanged."
+    },
+    "service-diagnose": {
+      "title": "诊断服务状态、端口和近期异常",
+      "effect": "remote-read",
+      "example": "ssh-cli service diagnose -H demo gateway --file-offset +08:00 --agent-mode",
+      "noteZh": "分别检查 systemd、登记端口和日志。每个来源最多扫描末尾 500 行，注意检查覆盖范围。",
+      "noteEn": "Checks systemd, registered port and logs independently. Review coverage for each log scan, bounded to the last 500 lines."
+    },
     "audit": {
       "title": "本地审计入口",
       "effect": "group",
@@ -256,8 +389,8 @@
       "title": "筛选和分页查询审计记录",
       "effect": "local-read",
       "example": "ssh-cli audit list --host demo --status error --page-size 20 --json",
-      "noteZh": "--host 在这里是记录过滤；可组合时间、来源、操作与结果过滤，不会重新执行记录中的命令。",
-      "noteEn": "Host selection filters records here. Time, source, operation and status filters do not replay commands."
+      "noteZh": "--task-id 精确匹配排查编号。--host 在这里是记录过滤；可组合时间、来源、操作与结果过滤，不会重新执行记录中的命令。",
+      "noteEn": "Use --task-id to match an exact task label. Host selection filters records here. Time, source, operation and status filters do not replay commands."
     },
     "audit-show": {
       "title": "按记录 ID 查看一条审计",

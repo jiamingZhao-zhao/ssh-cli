@@ -243,6 +243,7 @@ func (a *App) auditFilter(since, until, status, op, source string) (audit.Filter
 		return audit.Filter{}, exitcode.New(exitcode.Usage, "invalid --source %q", source)
 	}
 	f := audit.Filter{
+		TaskID: a.TaskID,
 		Hosts:  append([]string(nil), a.Hosts...),
 		Groups: append([]string(nil), a.Groups...),
 		Env:    a.Env,
@@ -313,6 +314,9 @@ func printAuditRecord(w io.Writer, rec audit.Record, full bool) {
 	fmt.Fprintf(w, "%s  %s  %s  %s  %s/%s  exit=%s  %dms  high_risk=%t  denied_by_policy=%t  actor=%s  source=%s  id=%s\n",
 		audit.DisplayTime(rec.Time), rec.Status, rec.Op, rec.Host, emptyDash(rec.Env), emptyDash(rec.Group), exit, rec.DurationMS,
 		rec.HighRisk, rec.DeniedByPolicy, emptyDash(rec.Actor), emptyDash(rec.Source), rec.ID)
+	if rec.TaskID != "" {
+		fmt.Fprintf(w, "  task=%s\n", oneLine(rec.TaskID))
+	}
 	if rec.Command != "" {
 		fmt.Fprintf(w, "  command: %s\n", oneLine(rec.Command))
 	}

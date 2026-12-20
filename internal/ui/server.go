@@ -51,6 +51,21 @@ func (s *service) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/dashboard", s.dashboardAPI)
 	mux.HandleFunc("GET /api/catalog", s.catalog)
 	mux.HandleFunc("GET /api/hosts/detail", s.hostDetailAPI)
+	mux.HandleFunc("GET /api/services/coverage", s.serviceCoverageAPI)
+	mux.HandleFunc("GET /api/services/registration", s.registrationAPI)
+	mux.HandleFunc("POST /api/services/registration", s.saveRegistrationAPI)
+	mux.HandleFunc("GET /api/snapshots", s.snapshotsAPI)
+	mux.HandleFunc("POST /api/snapshots/prune/preview", s.prunePreviewAPI)
+	mux.HandleFunc("POST /api/snapshots/prune/apply", s.pruneApplyAPI)
+	mux.HandleFunc("GET /api/snapshots/trend", s.snapshotsAPI)
+	mux.HandleFunc("GET /api/snapshots/diff", s.snapshotsAPI)
+	mux.HandleFunc("POST /api/snapshots/take", s.snapshotsAPI)
+	mux.HandleFunc("POST /api/snapshots/remove", s.snapshotsAPI)
+	mux.HandleFunc("GET /api/tasks", s.tasksAPI)
+	mux.HandleFunc("POST /api/tasks/fleet", s.fleetAPI)
+	mux.HandleFunc("GET /api/tasks/report", s.reportAPI)
+	mux.HandleFunc("GET /api/tasks/plan", s.taskPlanAPI)
+	mux.HandleFunc("GET /api/tasks/snapshots", s.taskSnapshotsAPI)
 	mux.HandleFunc("GET /api/audit", s.auditList)
 	mux.HandleFunc("GET /api/audit/export", s.auditExportAPI)
 	mux.HandleFunc("GET /api/ops", s.opsAPI)
@@ -137,7 +152,7 @@ func newService(dir string, allowRemote bool, bearer string) *service {
 
 // Serve listens until ctx is cancelled, then shuts the server down.
 // The UI process owns the session pool. Cancel closes every session it still holds.
-func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer string, diagnose DiagnoseFunc) error {
+func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer string, diagnose DiagnoseFunc, capture CaptureFunc) error {
 	policyhmac.Install()
 	confirmgate.Install()
 	if err := audit.Maintain(dir); err != nil {
@@ -150,6 +165,7 @@ func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer strin
 	confirmgate.Install()
 	s := newService(dir, allowRemote, bearer)
 	s.diagnose = diagnose
+	s.capture = capture
 	defer s.closeSockets()
 	loopCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -178,6 +194,7 @@ func Serve(ctx context.Context, addr, dir string, allowRemote bool, bearer strin
 }
 
 type service struct {
+	capture         CaptureFunc
 	diagnose        DiagnoseFunc
 	diagnosing      bool
 	dir             string
@@ -216,7 +233,7 @@ func (s *service) guard(next http.Handler) http.Handler {
 			return
 		}
 		switch r.URL.Path {
-		case "/api/exec", "/api/exec/batch", "/api/upload", "/api/download", "/api/relay", "/api/files/change", "/api/files/text", "/api/files/text/save", "/api/terminal/open":
+		case "/api/snapshots/take", "/api/services/diagnose", "/api/exec", "/api/exec/batch", "/api/upload", "/api/download", "/api/relay", "/api/files/change", "/api/files/text", "/api/files/text/save", "/api/terminal/open":
 			if r.Method == http.MethodPost {
 				if err := audit.Preflight(s.dir, audit.SourceUI, r.URL.Path); err != nil {
 					writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "审计不可写，已阻止操作：" + err.Error(), "outcome": "not_started", "retrySafe": true})
@@ -270,25 +287,26 @@ func (s *service) catalog(w http.ResponseWriter, r *http.Request) {
 		ProtectedPaths []string `json:"protectedPaths,omitempty"`
 	}
 	type hostView struct {
-		Services        []string `json:"services,omitempty"`
-		Alias           string   `json:"alias"`
-		Group           string   `json:"group"`
-		Env             string   `json:"env"`
-		Host            string   `json:"host"`
-		Port            int      `json:"port"`
-		User            string   `json:"user"`
-		AgentKey        string   `json:"agentKey,omitempty"`
-		Auth            string   `json:"auth"`
-		Tags            []string `json:"tags,omitempty"`
-		Policy          string   `json:"policy,omitempty"`
-		Allow           []string `json:"allow,omitempty"`
-		AllowSet        bool     `json:"allowSet"`
-		Deny            []string `json:"deny,omitempty"`
-		Confirm         []string `json:"confirm,omitempty"`
-		Via             string   `json:"via,omitempty"`
-		Default         bool     `json:"default,omitempty"`
-		TerminalAllowed bool     `json:"terminalAllowed"`
-		TerminalReason  string   `json:"terminalReason,omitempty"`
+		ServiceIndex    []config.ServiceInfo `json:"serviceIndex,omitempty"`
+		Services        []string             `json:"services,omitempty"`
+		Alias           string               `json:"alias"`
+		Group           string               `json:"group"`
+		Env             string               `json:"env"`
+		Host            string               `json:"host"`
+		Port            int                  `json:"port"`
+		User            string               `json:"user"`
+		AgentKey        string               `json:"agentKey,omitempty"`
+		Auth            string               `json:"auth"`
+		Tags            []string             `json:"tags,omitempty"`
+		Policy          string               `json:"policy,omitempty"`
+		Allow           []string             `json:"allow,omitempty"`
+		AllowSet        bool                 `json:"allowSet"`
+		Deny            []string             `json:"deny,omitempty"`
+		Confirm         []string             `json:"confirm,omitempty"`
+		Via             string               `json:"via,omitempty"`
+		Default         bool                 `json:"default,omitempty"`
+		TerminalAllowed bool                 `json:"terminalAllowed"`
+		TerminalReason  string               `json:"terminalReason,omitempty"`
 	}
 	var envs []envView
 	for name, e := range cfg.Envs {
@@ -333,6 +351,7 @@ func (s *service) catalog(w http.ResponseWriter, r *http.Request) {
 				view.TerminalReason = decisionText(decision)
 			}
 		}
+		view.ServiceIndex = h.Host.ServiceIndex()
 		for name := range h.Host.Services {
 			view.Services = append(view.Services, name)
 		}
@@ -510,8 +529,12 @@ func filterFromQuery(r *http.Request) (audit.Filter, error) {
 		Env:       strings.TrimSpace(q.Get("env")),
 		Status:    strings.TrimSpace(q.Get("status")),
 		Op:        strings.TrimSpace(q.Get("op")),
+		TaskID:    q.Get("taskId"),
 		AgentOnly: q.Get("agentMode") == "1",
 		Source:    strings.TrimSpace(q.Get("source")),
+	}
+	if f.TaskID != "" && !audit.ValidTaskID(f.TaskID) {
+		return audit.Filter{}, fmt.Errorf("invalid task id")
 	}
 	if f.Source != "" && !audit.ValidSource(f.Source) {
 		return audit.Filter{}, fmt.Errorf("invalid source")

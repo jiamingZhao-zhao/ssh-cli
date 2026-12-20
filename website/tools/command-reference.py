@@ -117,7 +117,7 @@ for command in commands:
         'files' if root in ('upload', 'download', 'ls', 'relay') else
         'inventory' if root in ('host', 'group', 'env') else
         'policy' if root in ('policy', 'elevate') else
-        'records' if root in ('audit', 'history') else
+        'records' if root in ('audit', 'history', 'task', 'snapshot') else
         'configuration' if root in ('config', 'import', 'keys') else 'tools'
     )
     command['note'] = notes[command['id']]
